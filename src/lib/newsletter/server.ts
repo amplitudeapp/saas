@@ -3,17 +3,13 @@ import type { NewsletterCampaign, NewsletterRecipient } from '@/lib/types';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function isPremiumStatus(status: string) {
-  return status === 'active' || status === 'trial';
-}
-
-export async function fetchNonPremiumRecipients(): Promise<NewsletterRecipient[]> {
+export async function fetchActiveRecipients(): Promise<NewsletterRecipient[]> {
   try {
     const db = createAdminClient();
     const { data, error } = await db
       .from('profiles')
       .select('id, email, first_name, last_name, subscription_status, created_at')
-      .in('subscription_status', ['none', 'expired'])
+      .eq('subscription_status', 'active')
       .order('created_at', { ascending: false });
 
     if (error) throw new Error(error.message);
@@ -23,7 +19,6 @@ export async function fetchNonPremiumRecipients(): Promise<NewsletterRecipient[]
     return (data ?? []).filter((profile) => {
       const email = profile.email?.trim().toLowerCase();
       if (!email || !EMAIL_PATTERN.test(email) || seen.has(email)) return false;
-      if (isPremiumStatus(profile.subscription_status)) return false;
       seen.add(email);
       return true;
     }) as NewsletterRecipient[];

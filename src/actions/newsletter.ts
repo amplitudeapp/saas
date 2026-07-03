@@ -8,9 +8,9 @@ import {
   buildCampaignHtml,
   getNewsletterFooterLogoUrl,
 } from '@/lib/email/server';
-import type { NewsletterCampaign, NewsletterRecipient } from '@/lib/types';
+import { fetchActiveRecipients } from '@/lib/newsletter/server';
+import type { NewsletterCampaign } from '@/lib/types';
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const BATCH_SIZE = 100;
 
 type NewsletterActionResult =
@@ -26,31 +26,6 @@ function parseCampaignFields(formData: FormData): { subject: string; preview: st
   if (!body) return { ok: false, error: 'Email body is required.' };
 
   return { subject, preview: preview || null, body };
-}
-
-function isPremiumStatus(status: string) {
-  return status === 'active' || status === 'trial';
-}
-
-export async function fetchNonPremiumRecipients(): Promise<NewsletterRecipient[]> {
-  const db = createAdminClient();
-  const { data, error } = await db
-    .from('profiles')
-    .select('id, email, first_name, last_name, subscription_status, created_at')
-    .in('subscription_status', ['none', 'expired'])
-    .order('created_at', { ascending: false });
-
-  if (error) throw new Error(error.message);
-
-  const seen = new Set<string>();
-
-  return (data ?? []).filter((profile) => {
-    const email = profile.email?.trim().toLowerCase();
-    if (!email || !EMAIL_PATTERN.test(email) || seen.has(email)) return false;
-    if (isPremiumStatus(profile.subscription_status)) return false;
-    seen.add(email);
-    return true;
-  }) as NewsletterRecipient[];
 }
 
 export async function fetchNewsletterCampaigns(): Promise<NewsletterCampaign[]> {
@@ -74,7 +49,7 @@ export async function saveNewsletterDraft(formData: FormData) {
   const { subject, preview, body } = parsed;
 
   try {
-    const recipients = await fetchNonPremiumRecipients();
+    const recipients = await fetchActiveRecipients();
     const db = createAdminClient();
 
     let fromEmail = 'pending@local';
@@ -116,10 +91,10 @@ export async function sendNewsletterCampaign(formData: FormData) {
 
   try {
     const sender = await getNewsletterSender();
-    const recipients = await fetchNonPremiumRecipients();
+    const recipients = await fetchActiveRecipients();
 
     if (recipients.length === 0) {
-      return { ok: false, error: 'No free users to send to.' };
+      return { ok: false, error: 'No active accounts to send to.' };
     }
 
     const db = createAdminClient();
