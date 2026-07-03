@@ -1,13 +1,13 @@
 import { PageHeader } from '@/components/ui/PageHeader';
 import { NewsletterRecipientsTable } from '@/components/newsletter/NewsletterRecipientsTable';
-import { fetchActiveRecipients } from '@/lib/newsletter/server';
+import { fetchAllRecipients } from '@/lib/newsletter/server';
 import { createTranslator, getDateLocale, getLocale } from '@/i18n';
 
 export default async function NewsletterSubscribersPage() {
   const locale = await getLocale();
   const t = createTranslator(locale);
   const dateLocale = getDateLocale(locale);
-  const recipients = await fetchActiveRecipients();
+  const recipients = await fetchAllRecipients();
 
   return (
     <div>

@@ -1,7 +1,7 @@
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Card } from '@/components/ui/Card';
 import { NewsletterCampaignForm } from '@/components/newsletter/NewsletterCampaignForm';
-import { fetchActiveRecipients } from '@/lib/newsletter/server';
+import { fetchAllRecipients } from '@/lib/newsletter/server';
 import { getEmailSettingsStatus } from '@/lib/settings/server';
 import { createTranslator, getLocale } from '@/i18n';
 
@@ -9,7 +9,7 @@ export default async function NewNewsletterCampaignPage() {
   const t = createTranslator(await getLocale());
   const [emailStatus, recipients] = await Promise.all([
     getEmailSettingsStatus(),
-    fetchActiveRecipients(),
+    fetchAllRecipients(),
   ]);
 
   return (

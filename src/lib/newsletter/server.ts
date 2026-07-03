@@ -3,13 +3,13 @@ import type { NewsletterCampaign, NewsletterRecipient } from '@/lib/types';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export async function fetchActiveRecipients(): Promise<NewsletterRecipient[]> {
+/** Toutes les personnes inscrites — plus de distinction gratuit/premium, l'app est fermée aux non-payants. */
+export async function fetchAllRecipients(): Promise<NewsletterRecipient[]> {
   try {
     const db = createAdminClient();
     const { data, error } = await db
       .from('profiles')
       .select('id, email, first_name, last_name, subscription_status, created_at')
-      .eq('subscription_status', 'active')
       .order('created_at', { ascending: false });
 
     if (error) throw new Error(error.message);

@@ -8,7 +8,7 @@ import {
   buildCampaignHtml,
   getNewsletterFooterLogoUrl,
 } from '@/lib/email/server';
-import { fetchActiveRecipients } from '@/lib/newsletter/server';
+import { fetchAllRecipients } from '@/lib/newsletter/server';
 import type { NewsletterCampaign } from '@/lib/types';
 
 const BATCH_SIZE = 100;
@@ -49,7 +49,7 @@ export async function saveNewsletterDraft(formData: FormData) {
   const { subject, preview, body } = parsed;
 
   try {
-    const recipients = await fetchActiveRecipients();
+    const recipients = await fetchAllRecipients();
     const db = createAdminClient();
 
     let fromEmail = 'pending@local';
@@ -91,10 +91,10 @@ export async function sendNewsletterCampaign(formData: FormData) {
 
   try {
     const sender = await getNewsletterSender();
-    const recipients = await fetchActiveRecipients();
+    const recipients = await fetchAllRecipients();
 
     if (recipients.length === 0) {
-      return { ok: false, error: 'No active accounts to send to.' };
+      return { ok: false, error: 'No accounts to send to.' };
     }
 
     const db = createAdminClient();
