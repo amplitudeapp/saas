@@ -8,7 +8,8 @@ import type { StripeBillingType } from '@/lib/stripe/product';
 import type { StripeProductRow, StripePromoCode } from '@/lib/types';
 
 function revalidateUsersPages() {
-  revalidateUsersPages();
+  revalidatePath('/');
+  revalidatePath('/users');
   revalidatePath('/users/subscriptions');
 }
 
@@ -335,6 +336,35 @@ export async function ensureStripePaymentLink(productId: string): Promise<string
   }
 
   const stripe = await getStripeClient();
+  const link = await createStripePaymentLink(stripe, db, product);
+  revalidateUsersPages();
+  return link;
+}
+
+/** Recrée un Payment Link (utile pour Max / lifetime : customer_creation=always). */
+export async function regenerateStripePaymentLink(productId: string): Promise<string> {
+  const db = createAdminClient();
+  const { data: product } = await db
+    .from('stripe_products')
+    .select(
+      'id, stripe_price_id, stripe_monthly_price_id, stripe_annual_price_id, billing_type, stripe_payment_link_id, stripe_payment_link_url'
+    )
+    .eq('id', productId)
+    .eq('active', true)
+    .single();
+
+  if (!product) throw new Error('Product not found.');
+
+  const stripe = await getStripeClient();
+
+  if (product.stripe_payment_link_id) {
+    try {
+      await stripe.paymentLinks.update(product.stripe_payment_link_id, { active: false });
+    } catch (error) {
+      console.warn('[regenerateStripePaymentLink] could not deactivate old link', error);
+    }
+  }
+
   const link = await createStripePaymentLink(stripe, db, product);
   revalidateUsersPages();
   return link;

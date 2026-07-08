@@ -548,6 +548,10 @@ export const fr = {
     paymentLinkCopied: 'Lien copié',
     paymentLinkGenerate: 'Générer le lien de paiement',
     paymentLinkGenerating: 'Génération…',
+    paymentLinkRegenerate: 'Régénérer le lien',
+    paymentLinkRegenerateConfirm:
+      'Créer un nouveau Payment Link Stripe (l’ancien sera désactivé) ? Mettez ensuite à jour la landing avec le nouveau lien.',
+    paymentLinkRegenerated: 'Nouveau lien de paiement créé.',
   },
   upload: {
     choose: 'Choisir une image',

@@ -547,6 +547,10 @@ export const en: Dictionary = {
     paymentLinkCopied: 'Link copied',
     paymentLinkGenerate: 'Generate payment link',
     paymentLinkGenerating: 'Generating…',
+    paymentLinkRegenerate: 'Regenerate link',
+    paymentLinkRegenerateConfirm:
+      'Create a new Stripe Payment Link (the old one will be deactivated)? Then update the landing page with the new link.',
+    paymentLinkRegenerated: 'New payment link created.',
   },
   upload: {
     choose: 'Choose an image',

@@ -50,6 +50,10 @@ export function billingTypeLabel(
   }
 }
 
-export function planForBillingType(billingType: StripeBillingType): 'monthly' | 'annual' {
-  return billingType === 'monthly' ? 'monthly' : 'annual';
+export function planForBillingType(
+  billingType: StripeBillingType
+): 'monthly' | 'annual' | 'lifetime' {
+  if (billingType === 'monthly') return 'monthly';
+  if (billingType === 'lifetime') return 'lifetime';
+  return 'annual';
 }

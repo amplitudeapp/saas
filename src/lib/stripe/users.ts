@@ -52,7 +52,10 @@ export async function grantAdminPremiumAccess(
   }
 
   const status = params.subscriptionStatus ?? 'active';
-  const plan = params.plan ?? planForBillingType(product.billing_type ?? 'monthly');
+  const isLifetime = product.billing_type === 'lifetime';
+  const plan = isLifetime
+    ? 'lifetime'
+    : params.plan ?? planForBillingType(product.billing_type ?? 'monthly');
   const priceId = resolveCheckoutPriceId(product);
   const priceMonthly =
     plan === 'monthly'
@@ -65,7 +68,8 @@ export async function grantAdminPremiumAccess(
     .update({
       subscription_plan: plan,
       subscription_status: status,
-      subscription_expires_at: params.expiresAt ?? null,
+      subscription_expires_at: isLifetime ? null : params.expiresAt ?? null,
+      ...(isLifetime ? { stripe_subscription_id: null } : {}),
       updated_at: now,
     })
     .eq('id', params.userId);
@@ -78,12 +82,13 @@ export async function grantAdminPremiumAccess(
       product_id: product.stripe_product_id,
       platform: 'web',
       status: status === 'trial' ? 'grace_period' : 'active',
-      price_monthly: priceMonthly,
+      price_monthly: isLifetime ? Number(product.annual_price ?? 0) : priceMonthly,
       currency: 'EUR',
       stripe_price_id: priceId,
       stripe_product_id: product.id,
+      stripe_subscription_id: null,
       started_at: now,
-      expires_at: params.expiresAt ?? null,
+      expires_at: isLifetime ? null : params.expiresAt ?? null,
       cancelled_at: null,
     },
     { onConflict: 'user_id,product_id' }

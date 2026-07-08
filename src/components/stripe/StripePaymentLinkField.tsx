@@ -4,7 +4,11 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, Copy } from 'lucide-react';
 import { toast } from 'sonner';
-import { ensureStripePaymentLink, saveStripeProductPaymentLink } from '@/actions/stripe-products';
+import {
+  ensureStripePaymentLink,
+  regenerateStripePaymentLink,
+  saveStripeProductPaymentLink,
+} from '@/actions/stripe-products';
 import { Button } from '@/components/ui/Button';
 import { Field, Input } from '@/components/ui/Input';
 import { useLocale } from '@/i18n/client';
@@ -23,6 +27,7 @@ export function StripePaymentLinkField({
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
 
   async function resolveUrl(): Promise<string | null> {
     if (url) return url;
@@ -54,6 +59,22 @@ export function StripePaymentLinkField({
       toast.error(e instanceof Error ? e.message : t('common.error'));
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function onRegenerate() {
+    if (!window.confirm(t('stripe.paymentLinkRegenerateConfirm'))) return;
+    setRegenerating(true);
+    try {
+      const next = await regenerateStripePaymentLink(productId);
+      setUrl(next);
+      setDraftUrl(next);
+      toast.success(t('stripe.paymentLinkRegenerated'));
+      router.refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : t('common.error'));
+    } finally {
+      setRegenerating(false);
     }
   }
 
@@ -91,10 +112,21 @@ export function StripePaymentLinkField({
             {loading ? t('stripe.paymentLinkGenerating') : t('stripe.paymentLinkGenerate')}
           </Button>
         ) : (
-          <Button type="button" variant="ghost" size="sm" onClick={onCopy}>
-            {copied ? <Check className="size-4 text-success" /> : <Copy className="size-4" />}
-            <span className="ml-2">{t('stripe.copyPaymentLink')}</span>
-          </Button>
+          <>
+            <Button type="button" variant="ghost" size="sm" onClick={onCopy}>
+              {copied ? <Check className="size-4 text-success" /> : <Copy className="size-4" />}
+              <span className="ml-2">{t('stripe.copyPaymentLink')}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={regenerating}
+              onClick={onRegenerate}
+            >
+              {regenerating ? t('stripe.paymentLinkGenerating') : t('stripe.paymentLinkRegenerate')}
+            </Button>
+          </>
         )}
       </div>
       <p className="text-xs text-muted">{t('stripe.paymentLinkHint')}</p>

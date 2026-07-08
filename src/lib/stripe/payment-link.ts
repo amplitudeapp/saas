@@ -18,10 +18,20 @@ export async function createStripePaymentLink(
     throw new Error('No checkout price configured for this offer.');
   }
 
+  const isLifetime = product.billing_type === 'lifetime';
+
   const paymentLink = await stripe.paymentLinks.create({
     line_items: [{ price: priceId, quantity: 1 }],
     allow_promotion_codes: true,
     metadata: { stripe_product_id: product.id },
+    // One-time / Max : créer un Customer Stripe + email obligatoire
+    // pour que le webhook puisse créer le compte Amplitude.
+    ...(isLifetime
+      ? {
+          customer_creation: 'always' as const,
+          billing_address_collection: 'auto' as const,
+        }
+      : {}),
     after_completion: {
       type: 'redirect',
       redirect: { url: 'https://www.amplitudeapp.fr/payment-success' },
