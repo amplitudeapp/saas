@@ -13,6 +13,7 @@ import { ImageUploadField } from '@/components/ui/ImageUploadField';
 import { IMAGE_CROP_ASPECT } from '@/lib/crop-image';
 import { ExerciseListEditor } from '@/components/videos/ExerciseListEditor';
 import { useLocale } from '@/i18n/client';
+import { durationSecondsToMinutes } from '@/lib/duration';
 import { isComplementarySessionType, isVideoOnlySessionType } from '@/lib/video-session';
 import type { Exercise, Video, VideoExercise } from '@/lib/types';
 
@@ -86,30 +87,27 @@ export function VideoForm({
               <Label htmlFor="vimeo_hash">{t('videos.formVimeoHash')}</Label>
               <Input id="vimeo_hash" name="vimeo_hash" defaultValue={video?.vimeo_hash ?? ''} />
             </Field>
-            <Field>
-              <Label htmlFor="duration_minutes">{t('videos.formDuration')}</Label>
-              <Input
-                id="duration_minutes"
-                name="duration_minutes"
-                type="number"
-                min={1}
-                step={1}
-                defaultValue={
-                  video?.duration_seconds ? Math.round(video.duration_seconds / 60) : 0
-                }
-              />
-            </Field>
           </>
         ) : (
           <>
             <input type="hidden" name="vimeo_video_id" value="" />
             <input type="hidden" name="vimeo_hash" value="" />
-            <input type="hidden" name="duration_minutes" value="0" />
             <div className="rounded-[var(--radius-input)] border border-border-subtle bg-surface-elevated p-4 md:col-span-2">
               <p className="text-sm text-secondary">{t('videos.complementaryOnlyHint')}</p>
             </div>
           </>
         )}
+        <Field>
+          <Label htmlFor="duration_minutes">{t('videos.formDuration')}</Label>
+          <Input
+            id="duration_minutes"
+            name="duration_minutes"
+            type="number"
+            min={1}
+            step={1}
+            defaultValue={durationSecondsToMinutes(video?.duration_seconds)}
+          />
+        </Field>
         <Field>
           <Label htmlFor="status">{t('videos.formStatus')}</Label>
           <Select id="status" name="status" defaultValue={video?.status ?? 'draft'}>

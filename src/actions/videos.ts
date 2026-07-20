@@ -97,9 +97,7 @@ export async function upsertVideo(formData: FormData): Promise<string> {
     program_id: programId,
     title,
     description: String(formData.get('description') || '') || null,
-    duration_seconds: isComplementarySessionType(type)
-      ? 0
-      : Math.round(Number(formData.get('duration_minutes') || 0) * 60),
+    duration_seconds: Math.round(Number(formData.get('duration_minutes') || 0) * 60),
     thumbnail_url: thumbnailUrl,
     vimeo_video_id: isComplementarySessionType(type)
       ? String(formData.get('vimeo_video_id') || '').trim() || 'none'
