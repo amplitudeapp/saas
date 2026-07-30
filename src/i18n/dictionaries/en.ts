@@ -169,6 +169,8 @@ export const en: Dictionary = {
     formVimeoId: 'Vimeo video ID',
     formVimeoHash: 'Vimeo hash (?h=)',
     formDuration: 'Duration (minutes)',
+    formEquipment: 'Equipment required',
+    formEquipmentHint: 'Shows an equipment icon on the session card in the app.',
     formStatus: 'Status',
     formWeek: 'Week',
     formOrder: 'Order in week',

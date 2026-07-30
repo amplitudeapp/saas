@@ -30,6 +30,7 @@ export function VideoForm({
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [type, setType] = useState<Video['type']>(video?.type ?? 'signature');
+  const [requiresEquipment, setRequiresEquipment] = useState(video?.requires_equipment ?? false);
 
   async function onSubmit(formData: FormData) {
     setLoading(true);
@@ -108,6 +109,29 @@ export function VideoForm({
             defaultValue={durationSecondsToMinutes(video?.duration_seconds)}
           />
         </Field>
+        <div className="flex items-center justify-between gap-4 rounded-[var(--radius-input)] border border-border bg-surface px-4 py-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-foreground">{t('videos.formEquipment')}</p>
+            <p className="mt-0.5 text-xs text-muted">{t('videos.formEquipmentHint')}</p>
+          </div>
+          <input type="hidden" name="requires_equipment" value={requiresEquipment ? 'true' : 'false'} />
+          <button
+            type="button"
+            role="switch"
+            aria-checked={requiresEquipment}
+            aria-label={t('videos.formEquipment')}
+            onClick={() => setRequiresEquipment((value) => !value)}
+            className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${
+              requiresEquipment ? 'bg-accent' : 'bg-border'
+            }`}
+          >
+            <span
+              className={`absolute top-0.5 left-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform ${
+                requiresEquipment ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
         <Field>
           <Label htmlFor="status">{t('videos.formStatus')}</Label>
           <Select id="status" name="status" defaultValue={video?.status ?? 'draft'}>

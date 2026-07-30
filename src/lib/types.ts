@@ -41,6 +41,7 @@ export type Video = {
   title: string;
   description: string | null;
   duration_seconds: number;
+  requires_equipment?: boolean;
   thumbnail_url: string | null;
   vimeo_video_id: string;
   vimeo_hash: string | null;

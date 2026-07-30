@@ -1,7 +1,7 @@
 import type Stripe from 'stripe';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { sendSubscriptionAdminNotification } from '@/lib/email/subscription-notify';
-import { mapStripeSubscriptionStatus } from '@/lib/stripe/users';
+import { grantAdminPremiumAccess, mapStripeSubscriptionStatus } from '@/lib/stripe/users';
 
 function resolveUserId(
   metadata?: Stripe.Metadata | null,
@@ -102,21 +102,122 @@ async function notifyIfActivated(userId: string, subscription: Stripe.Subscripti
   });
 }
 
+/**
+ * Paiement unique via Payment Link (offre Max / lifetime) : le client n'a pas
+ * de compte Amplitude au moment du paiement, il n'y a donc pas de
+ * `client_reference_id`/`supabase_user_id` ni de `subscription` à synchroniser.
+ * On crée le compte à partir de l'email Stripe et on lui accorde l'accès à vie.
+ */
+async function handleOneTimeCheckoutCompleted(session: Stripe.Checkout.Session) {
+  const stripeProductId = session.metadata?.stripe_product_id;
+  if (!stripeProductId) return;
+
+  const email = (session.customer_details?.email ?? session.customer_email ?? '').trim().toLowerCase();
+  if (!email) {
+    console.error('[webhook] one-time checkout completed without email', session.id);
+    return;
+  }
+
+  const db = createAdminClient();
+  const { data: product } = await db
+    .from('stripe_products')
+    .select('id, name, billing_type')
+    .eq('id', stripeProductId)
+    .maybeSingle();
+
+  if (!product) {
+    console.error('[webhook] unknown stripe_product_id on checkout session', stripeProductId);
+    return;
+  }
+
+  const fullName = session.customer_details?.name?.trim() ?? '';
+  const [firstName, ...rest] = fullName.split(' ').filter(Boolean);
+  const lastName = rest.join(' ');
+  const customerId = typeof session.customer === 'string' ? session.customer : session.customer?.id ?? null;
+
+  const { data: existingProfile } = await db
+    .from('profiles')
+    .select('id')
+    .eq('email', email)
+    .maybeSingle();
+
+  let userId: string | null = existingProfile?.id ?? null;
+  let isNewAccount = false;
+
+  if (!userId) {
+    const { data: invited, error: inviteError } = await db.auth.admin.inviteUserByEmail(email, {
+      data: { first_name: firstName ?? '', last_name: lastName },
+    });
+
+    if (inviteError || !invited?.user) {
+      console.error('[webhook] failed to create account for one-time purchase:', inviteError?.message);
+      await sendSubscriptionAdminNotification({
+        userId: '',
+        userEmail: email,
+        userName: fullName || email,
+        planLabel: `${product.name} — création de compte échouée, à faire manuellement`,
+      });
+      return;
+    }
+
+    userId = invited.user.id;
+    isNewAccount = true;
+  }
+
+  if (customerId) {
+    await db
+      .from('profiles')
+      .update({ stripe_customer_id: customerId, updated_at: new Date().toISOString() })
+      .eq('id', userId);
+  }
+
+  try {
+    await grantAdminPremiumAccess(db, null, {
+      userId,
+      email,
+      firstName: firstName ?? '',
+      lastName,
+      stripeProductId: product.id,
+      plan: 'annual',
+      subscriptionStatus: 'active',
+      expiresAt: null,
+    });
+  } catch (error) {
+    console.error('[webhook] failed to grant lifetime access:', error);
+  }
+
+  await sendSubscriptionAdminNotification({
+    userId,
+    userEmail: email,
+    userName: fullName || email,
+    planLabel: `${product.name}${isNewAccount ? ' — nouveau compte créé' : ' — compte existant lié'}`,
+  });
+}
+
 export async function handleStripeWebhookEvent(event: Stripe.Event, stripe: Stripe) {
   switch (event.type) {
     case 'checkout.session.completed': {
       const session = event.data.object as Stripe.Checkout.Session;
-      const userId = resolveUserId(session.metadata, session.client_reference_id);
       const subscriptionId =
         typeof session.subscription === 'string'
           ? session.subscription
           : session.subscription?.id;
 
-      if (!userId || !subscriptionId) break;
+      if (subscriptionId) {
+        const userId = resolveUserId(session.metadata, session.client_reference_id);
+        if (!userId) break;
 
-      const subscription = await stripe.subscriptions.retrieve(subscriptionId);
-      const syncedUserId = await syncStripeSubscriptionToProfile(subscription, userId);
-      if (syncedUserId) await notifyIfActivated(syncedUserId, subscription);
+        const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+        const syncedUserId = await syncStripeSubscriptionToProfile(subscription, userId);
+        if (syncedUserId) await notifyIfActivated(syncedUserId, subscription);
+        break;
+      }
+
+      // Pas de subscription rattachée : paiement unique (offre Max / lifetime)
+      // acheté via un Payment Link public, sans compte Amplitude préexistant.
+      if (session.mode === 'payment') {
+        await handleOneTimeCheckoutCompleted(session);
+      }
       break;
     }
     case 'customer.subscription.created':

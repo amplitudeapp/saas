@@ -167,6 +167,8 @@ export const fr = {
     formVimeoId: 'ID vidéo Vimeo',
     formVimeoHash: 'Hash Vimeo (?h=)',
     formDuration: 'Durée (minutes)',
+    formEquipment: 'Matériel requis',
+    formEquipmentHint: 'Affiche une icône matériel sur la carte de séance dans l’app.',
     formStatus: 'Statut',
     formWeek: 'Semaine',
     formOrder: 'Ordre dans la semaine',
