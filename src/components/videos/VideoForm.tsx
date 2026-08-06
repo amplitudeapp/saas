@@ -133,6 +133,17 @@ export function VideoForm({
           </button>
         </div>
         <Field>
+          <Label htmlFor="level">{t('videos.formLevel')}</Label>
+          <Select id="level" name="level" defaultValue={video?.level ?? ''}>
+            <option value="">{t('videos.levelUnset')}</option>
+            <option value="grands-debutants">{t('videos.levelGrandsDebutants')}</option>
+            <option value="debutants">{t('videos.levelDebutants')}</option>
+            <option value="debutants-confirmes">{t('videos.levelDebutantsConfirmes')}</option>
+            <option value="intermediaires">{t('videos.levelIntermediaires')}</option>
+            <option value="tous-niveaux">{t('videos.levelTousNiveaux')}</option>
+          </Select>
+        </Field>
+        <Field>
           <Label htmlFor="status">{t('videos.formStatus')}</Label>
           <Select id="status" name="status" defaultValue={video?.status ?? 'draft'}>
             <option value="draft">{t('videos.statusDraft')}</option>
