@@ -173,6 +173,7 @@ export const fr = {
     levelUnset: 'Non renseigné',
     levelGrandsDebutants: 'Grands débutants',
     levelDebutants: 'Débutants',
+    levelDebutantsIntermediaires: 'Débutants / intermédiaires',
     levelDebutantsConfirmes: 'Débutants confirmés',
     levelIntermediaires: 'Intermédiaires',
     levelTousNiveaux: 'Tous niveaux',

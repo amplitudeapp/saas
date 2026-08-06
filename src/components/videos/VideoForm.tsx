@@ -138,6 +138,7 @@ export function VideoForm({
             <option value="">{t('videos.levelUnset')}</option>
             <option value="grands-debutants">{t('videos.levelGrandsDebutants')}</option>
             <option value="debutants">{t('videos.levelDebutants')}</option>
+            <option value="debutants-intermediaires">{t('videos.levelDebutantsIntermediaires')}</option>
             <option value="debutants-confirmes">{t('videos.levelDebutantsConfirmes')}</option>
             <option value="intermediaires">{t('videos.levelIntermediaires')}</option>
             <option value="tous-niveaux">{t('videos.levelTousNiveaux')}</option>

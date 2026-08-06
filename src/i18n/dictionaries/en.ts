@@ -175,6 +175,7 @@ export const en: Dictionary = {
     levelUnset: 'Not set',
     levelGrandsDebutants: 'Complete beginners',
     levelDebutants: 'Beginners',
+    levelDebutantsIntermediaires: 'Beginners / intermediate',
     levelDebutantsConfirmes: 'Advanced beginners',
     levelIntermediaires: 'Intermediate',
     levelTousNiveaux: 'All levels',
