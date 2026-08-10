@@ -157,6 +157,19 @@ export function VideoForm({
           <Input id="week_number" name="week_number" type="number" defaultValue={video?.week_number ?? 1} />
         </Field>
         <Field>
+          <Label htmlFor="recommended_weeks">{t('videos.formRecommendedWeeks')}</Label>
+          <Input
+            id="recommended_weeks"
+            name="recommended_weeks"
+            type="number"
+            min={1}
+            max={52}
+            placeholder={t('videos.formRecommendedWeeksPlaceholder')}
+            defaultValue={video?.recommended_weeks ?? ''}
+          />
+          <p className="text-xs text-secondary">{t('videos.formRecommendedWeeksHint')}</p>
+        </Field>
+        <Field>
           <Label htmlFor="order_in_week">{t('videos.formOrder')}</Label>
           <Input
             id="order_in_week"

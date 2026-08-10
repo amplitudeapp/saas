@@ -63,6 +63,7 @@ export async function upsertMethod(formData: FormData): Promise<string> {
     description: String(formData.get('description') || '') || null,
     cover_image_url: coverImageUrl,
     tagline: String(formData.get('tagline') || '') || null,
+    tracks_progress: formData.get('tracks_progress') === 'true',
     status,
     published_at: publishedAt,
     sort_order: Number(formData.get('sort_order') || 0),

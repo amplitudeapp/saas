@@ -100,6 +100,9 @@ export const fr = {
     formTagline: 'Phrase d’accroche',
     formPublished: 'Publier sur l’app',
     formPublishedHint: 'Une méthode en brouillon et ses programmes sont masqués dans l’app.',
+    formTracksProgress: 'Programme suivi',
+    formTracksProgressHint:
+      'À activer uniquement pour un vrai programme structuré, qui affiche « Semaine X/12 » et peut être terminé. À laisser désactivé pour une bibliothèque de cours, où chaque cours a sa propre progression.',
     publishedToast: 'Méthode publiée sur l’app.',
     unpublishedToast: 'Méthode retirée de l’app.',
     programsTitle: 'Programmes de cette méthode',
@@ -179,6 +182,10 @@ export const fr = {
     levelTousNiveaux: 'Tous niveaux',
     formStatus: 'Statut',
     formWeek: 'Semaine',
+    formRecommendedWeeks: 'Durée conseillée (semaines)',
+    formRecommendedWeeksPlaceholder: 'ex. 4',
+    formRecommendedWeeksHint:
+      'Affiche « Semaine 2/4 » sur ce cours. Laisser vide pour n’afficher aucune progression.',
     formOrder: 'Ordre dans la semaine',
     formThumbnail: 'Miniature',
     formDescription: 'Description',

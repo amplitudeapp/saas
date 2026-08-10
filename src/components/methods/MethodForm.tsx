@@ -20,6 +20,8 @@ export function MethodForm({ method }: { method?: Method }) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [published, setPublished] = useState(method?.status === 'published');
+  // Off by default: a new section is a course library until stated otherwise.
+  const [tracksProgress, setTracksProgress] = useState(method?.tracks_progress === true);
 
   async function onSubmit(formData: FormData) {
     setLoading(true);
@@ -56,6 +58,18 @@ export function MethodForm({ method }: { method?: Method }) {
           checked={published}
           onCheckedChange={setPublished}
           aria-label={t('methods.formPublished')}
+        />
+      </div>
+      <input type="hidden" name="tracks_progress" value={tracksProgress ? 'true' : 'false'} />
+      <div className="flex items-center justify-between gap-4 rounded-[var(--radius-input)] border border-border bg-surface-elevated px-4 py-3">
+        <div>
+          <p className="text-sm font-medium text-foreground">{t('methods.formTracksProgress')}</p>
+          <p className="mt-0.5 text-xs text-muted">{t('methods.formTracksProgressHint')}</p>
+        </div>
+        <Switch
+          checked={tracksProgress}
+          onCheckedChange={setTracksProgress}
+          aria-label={t('methods.formTracksProgress')}
         />
       </div>
       <div className="grid gap-4 md:grid-cols-2">

@@ -102,6 +102,9 @@ export const en: Dictionary = {
     formTagline: 'Tagline',
     formPublished: 'Publish on app',
     formPublishedHint: 'Draft methods and their programs are hidden from the app.',
+    formTracksProgress: 'Tracked program',
+    formTracksProgressHint:
+      'Turn on only for a real structured program, showing "Week X/12" and able to be completed. Leave off for a course library, where each course tracks its own progress.',
     publishedToast: 'Method published on the app.',
     unpublishedToast: 'Method removed from the app.',
     programsTitle: 'Programs in this method',
@@ -181,6 +184,10 @@ export const en: Dictionary = {
     levelTousNiveaux: 'All levels',
     formStatus: 'Status',
     formWeek: 'Week',
+    formRecommendedWeeks: 'Suggested duration (weeks)',
+    formRecommendedWeeksPlaceholder: 'e.g. 4',
+    formRecommendedWeeksHint:
+      'Shows "Week 2/4" on this course. Leave empty to show no progression.',
     formOrder: 'Order in week',
     formThumbnail: 'Thumbnail',
     formDescription: 'Description',

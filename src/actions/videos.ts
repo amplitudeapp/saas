@@ -8,6 +8,17 @@ import type { ExerciseDraft } from '@/lib/types';
 import { removeVideoIdsFromPrograms } from '@/lib/program-cleanup';
 import { isComplementarySessionType } from '@/lib/video-session';
 
+/**
+ * Suggested duration of a course, in weeks. Left empty means "not decided yet":
+ * the app then shows no per-course progression at all, which is the intended
+ * fallback — better nothing than a made-up "Semaine 1/0".
+ */
+function parseRecommendedWeeks(raw: FormDataEntryValue | null): number | null {
+  const weeks = Number(String(raw ?? '').trim());
+  if (!Number.isFinite(weeks) || weeks < 1 || weeks > 52) return null;
+  return Math.trunc(weeks);
+}
+
 function parseExercises(formData: FormData): ExerciseDraft[] {
   const raw = formData.get('exercises_payload');
   if (!raw) return [];
@@ -100,6 +111,7 @@ export async function upsertVideo(formData: FormData): Promise<string> {
     duration_seconds: Math.round(Number(formData.get('duration_minutes') || 0) * 60),
     requires_equipment: formData.get('requires_equipment') === 'true',
     level: String(formData.get('level') || '') || null,
+    recommended_weeks: parseRecommendedWeeks(formData.get('recommended_weeks')),
     thumbnail_url: thumbnailUrl,
     vimeo_video_id: isComplementarySessionType(type)
       ? String(formData.get('vimeo_video_id') || '').trim() || 'none'

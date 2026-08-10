@@ -12,6 +12,8 @@ export type Method = {
   description: string | null;
   cover_image_url: string | null;
   tagline: string | null;
+  /** true = vrai programme suivi ; false = simple bibliothèque de cours. */
+  tracks_progress?: boolean | null;
   status: ProgramStatus;
   published_at: string | null;
   sort_order: number;
@@ -43,6 +45,8 @@ export type Video = {
   duration_seconds: number;
   requires_equipment?: boolean;
   level?: string | null;
+  /** Durée conseillée du cours en semaines — le « /4 » de « Semaine 2/4 ». */
+  recommended_weeks?: number | null;
   thumbnail_url: string | null;
   vimeo_video_id: string;
   vimeo_hash: string | null;
