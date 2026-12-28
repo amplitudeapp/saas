@@ -8,14 +8,18 @@ import {
 } from './accounts';
 
 export type RevokeDb = ReturnType<typeof createAdminClient>;
-export type StripeClientFor = (account: StripeAccount) => Promise<Pick<Stripe, 'subscriptions'>>;
+type RevokeClient = Pick<Stripe, 'subscriptions' | 'customers'>;
+export type StripeClientFor = (account: StripeAccount) => Promise<RevokeClient>;
 
 function isResourceMissing(error: unknown): boolean {
   return (error as { code?: unknown } | null)?.code === 'resource_missing';
 }
 
 const NO_LONGER_BILLING = new Set(['canceled', 'incomplete_expired']);
-const BILLING = new Set(['active', 'trialing', 'past_due', 'unpaid']);
+const BILLING = new Set(['active', 'trialing', 'past_due', 'unpaid', 'incomplete']);
+// A UAE purchase matched only by email is ignored while the member has a live
+// sub elsewhere, so nothing in the DB points at its customer: find it by email.
+const ACCOUNTS_SEARCHED_BY_EMAIL: StripeAccount[] = ['ae'];
 
 export function billingSubscriptionIds(subscriptions: { id: string; status: string }[]): string[] {
   return subscriptions.filter((sub) => BILLING.has(sub.status)).map((sub) => sub.id);
@@ -28,30 +32,55 @@ async function clientIfConfigured(getClient: StripeClientFor, account: StripeAcc
   });
 }
 
-async function cancelCustomerSubscriptions(getClient: StripeClientFor, customerId: string) {
+async function customerIdsOn(
+  stripe: RevokeClient,
+  account: StripeAccount,
+  storedCustomerId: string | null,
+  email: string | null
+): Promise<string[]> {
+  const ids = new Set<string>(storedCustomerId ? [storedCustomerId] : []);
+  if (email && ACCOUNTS_SEARCHED_BY_EMAIL.includes(account)) {
+    const page = await stripe.customers.list({ email, limit: 100 });
+    if (page.has_more) {
+      throw new Error(`Too many customers share this email on ${account} to revoke safely.`);
+    }
+    for (const customer of page.data) ids.add(customer.id);
+  }
+  return [...ids];
+}
+
+async function cancelCustomerSubscriptions(
+  getClient: StripeClientFor,
+  storedCustomerId: string | null,
+  email: string | null
+) {
   const cancelled = new Set<string>();
+  if (!storedCustomerId && !email) return cancelled;
   for (const account of STRIPE_ACCOUNTS) {
+    if (!storedCustomerId && !ACCOUNTS_SEARCHED_BY_EMAIL.includes(account)) continue;
     const stripe = await clientIfConfigured(getClient, account);
     if (!stripe) continue;
-    const page = await stripe.subscriptions
-      .list({ customer: customerId, status: 'all', limit: 100 })
-      .catch((error: unknown) => {
-        if (isResourceMissing(error)) return { data: [], has_more: false };
-        throw error;
-      });
-    if (page.has_more) {
-      throw new Error(`Customer ${customerId} has too many subscriptions on ${account} to revoke safely.`);
-    }
-    for (const subscriptionId of billingSubscriptionIds(page.data)) {
-      await cancelOrConfirmCanceled(stripe, subscriptionId);
-      cancelled.add(subscriptionId);
+    for (const customerId of await customerIdsOn(stripe, account, storedCustomerId, email)) {
+      const page = await stripe.subscriptions
+        .list({ customer: customerId, status: 'all', limit: 100 })
+        .catch((error: unknown) => {
+          if (isResourceMissing(error)) return { data: [], has_more: false };
+          throw error;
+        });
+      if (page.has_more) {
+        throw new Error(`Customer ${customerId} has too many subscriptions on ${account} to revoke safely.`);
+      }
+      for (const subscriptionId of billingSubscriptionIds(page.data)) {
+        await cancelOrConfirmCanceled(stripe, subscriptionId);
+        cancelled.add(subscriptionId);
+      }
     }
   }
   return cancelled;
 }
 
 async function cancelOrConfirmCanceled(
-  stripe: Pick<Stripe, 'subscriptions'>,
+  stripe: RevokeClient,
   subscriptionId: string
 ): Promise<'done' | 'missing'> {
   try {
@@ -95,7 +124,7 @@ export async function revokeStripeSubscription(
 ) {
   const { data: profile, error: readError } = await db
     .from('profiles')
-    .select('stripe_subscription_id, stripe_account, stripe_customer_id')
+    .select('stripe_subscription_id, stripe_account, stripe_customer_id, email')
     .eq('id', userId)
     .maybeSingle();
 
@@ -108,9 +137,11 @@ export async function revokeStripeSubscription(
 
   if (rowsReadError) throw new Error(rowsReadError.message);
 
-  const alreadyCancelled = profile?.stripe_customer_id
-    ? await cancelCustomerSubscriptions(getClient, profile.stripe_customer_id)
-    : new Set<string>();
+  const alreadyCancelled = await cancelCustomerSubscriptions(
+    getClient,
+    profile?.stripe_customer_id ?? null,
+    profile?.email ?? null
+  );
 
   const subscriptionIds = subscriptionIdsToCancel(profile?.stripe_subscription_id, rows ?? []).filter(
     (id) => !alreadyCancelled.has(id)
