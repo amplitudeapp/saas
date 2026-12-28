@@ -20,7 +20,7 @@ export function parseStripeAccount(raw: unknown): StripeAccount | null {
   return STRIPE_ACCOUNTS.find((account) => account === raw) ?? null;
 }
 
-export function profileStripeAccount(
+export function stripeAccountOf(
   profile: { stripe_account?: string | null } | null | undefined
 ): StripeAccount {
   const raw = profile?.stripe_account;

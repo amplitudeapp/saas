@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { createStripeProduct } from '@/actions/stripe-products';
 import { Button } from '@/components/ui/Button';
 import { Field, Input, Label, Select, Textarea } from '@/components/ui/Input';
+import { StripeAccountSelect } from '@/components/stripe/StripeAccountSelect';
 import { Card } from '@/components/ui/Card';
 import { useLocale } from '@/i18n/client';
 
@@ -39,6 +40,7 @@ export function CreateStripeProductForm({ onCreated }: { onCreated?: () => void 
     <Card className="w-full max-w-2xl space-y-4">
       <h3 className="text-lg font-medium">{t('stripe.createProduct')}</h3>
       <form action={onSubmit} className="grid gap-4">
+        <StripeAccountSelect id="create_stripe_account" />
         <Field>
           <Label htmlFor="name">{t('stripe.formName')}</Label>
           <Input id="name" name="name" placeholder="Amplitude Premium" required />

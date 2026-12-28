@@ -4,7 +4,7 @@ import {
   STRIPE_ACCOUNT_IDS,
   keyBelongsToAccount,
   parseStripeAccount,
-  profileStripeAccount,
+  stripeAccountOf,
   stripeSecretSettingKey,
 } from './accounts';
 
@@ -41,20 +41,20 @@ describe('parseStripeAccount', () => {
   );
 });
 
-describe('profileStripeAccount', () => {
+describe('stripeAccountOf', () => {
   it.each([null, undefined, {}, { stripe_account: null }, { stripe_account: 'fr' }])(
     'treats %j as FR so existing members behave as today',
     (profile) => {
-      expect(profileStripeAccount(profile)).toBe('fr');
+      expect(stripeAccountOf(profile)).toBe('fr');
     }
   );
 
   it('returns ae for a migrated profile', () => {
-    expect(profileStripeAccount({ stripe_account: 'ae' })).toBe('ae');
+    expect(stripeAccountOf({ stripe_account: 'ae' })).toBe('ae');
   });
 
   it('refuses an unknown account instead of guessing', () => {
-    expect(() => profileStripeAccount({ stripe_account: 'us' })).toThrow();
+    expect(() => stripeAccountOf({ stripe_account: 'us' })).toThrow();
   });
 });
 

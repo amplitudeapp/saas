@@ -1,6 +1,6 @@
 import type Stripe from 'stripe';
 import type { createAdminClient } from '@/lib/supabase/admin';
-import { profileStripeAccount, type StripeAccount } from './accounts';
+import { stripeAccountOf, type StripeAccount } from './accounts';
 
 export type RevokeDb = ReturnType<typeof createAdminClient>;
 export type StripeClientFor = (account: StripeAccount) => Promise<Pick<Stripe, 'subscriptions'>>;
@@ -38,7 +38,7 @@ export async function revokeStripeSubscription(
   if (readError) throw new Error(readError.message);
 
   if (profile?.stripe_subscription_id) {
-    const stripe = await getClient(profileStripeAccount(profile));
+    const stripe = await getClient(stripeAccountOf(profile));
     await cancelOrConfirmCanceled(stripe, profile.stripe_subscription_id);
   }
 

@@ -511,6 +511,7 @@ export const fr = {
     productLinked: 'Offre Stripe enregistrée',
     createProduct: 'Créer une offre sur Stripe',
     formName: 'Nom de l’offre',
+    formStripeAccount: 'Compte Stripe',
     formBillingType: 'Type de facturation',
     formPrice: 'Prix (€)',
     formMonthly: 'Prix mensuel (€)',

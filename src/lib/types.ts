@@ -1,3 +1,5 @@
+import type { StripeAccount } from '@/lib/stripe/accounts';
+
 export type VideoStatus = 'draft' | 'published' | 'archived';
 export type ProgramStatus = 'draft' | 'published';
 export type VideoType = 'signature' | 'complementary' | 'mobility';
@@ -104,6 +106,7 @@ export type Profile = {
   subscription_plan: string | null;
   stripe_customer_id: string | null;
   stripe_subscription_id: string | null;
+  stripe_account: StripeAccount;
   current_program_id: string | null;
   onboarding_completed: boolean;
   premium_prompt_count: number;
@@ -197,6 +200,7 @@ export type StripeBillingType = 'monthly' | 'annual' | 'lifetime';
 
 export type StripeProduct = {
   id: string;
+  stripe_account: StripeAccount;
   stripe_product_id: string;
   stripe_price_id: string | null;
   stripe_monthly_price_id: string | null;

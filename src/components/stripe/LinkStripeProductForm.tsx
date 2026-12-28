@@ -6,6 +6,7 @@ import { linkStripeProduct } from '@/actions/stripe-products';
 import { Button } from '@/components/ui/Button';
 import { Field, Input, Label, Textarea } from '@/components/ui/Input';
 import { Card } from '@/components/ui/Card';
+import { StripeAccountSelect } from '@/components/stripe/StripeAccountSelect';
 import { useLocale } from '@/i18n/client';
 
 export function LinkStripeProductForm({ onLinked }: { onLinked?: () => void }) {
@@ -40,6 +41,7 @@ export function LinkStripeProductForm({ onLinked }: { onLinked?: () => void }) {
       <h3 className="text-lg font-medium">{t('stripe.linkProduct')}</h3>
       <p className="text-sm text-secondary">{t('stripe.linkProductHint')}</p>
       <form action={onSubmit} className="grid gap-4">
+        <StripeAccountSelect id="link_stripe_account" />
         <Field>
           <Label htmlFor="link_name">{t('stripe.formName')}</Label>
           <Input id="link_name" name="name" placeholder="Amplitude — Offre annuelle" />

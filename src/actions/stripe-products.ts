@@ -4,6 +4,9 @@ import { revalidatePath } from 'next/cache';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getStripeClient } from '@/lib/stripe/server';
 import { createStripePaymentLink } from '@/lib/stripe/payment-link';
+import { requireAdmin } from '@/lib/server-auth';
+import { stripeAccountOf, parseStripeAccount, type StripeAccount } from '@/lib/stripe/accounts';
+import { stripePriceBilling } from '@/lib/stripe/billing';
 import type { StripeBillingType } from '@/lib/stripe/product';
 import type { StripeProductRow, StripePromoCode } from '@/lib/types';
 
@@ -30,13 +33,25 @@ function stripeId(value: FormDataEntryValue | null, prefix: string): string | nu
   return id;
 }
 
-function inferBillingType(price: {
-  type: string;
-  recurring?: { interval: string } | null;
-}): StripeBillingType {
-  if (price.type === 'one_time') return 'lifetime';
-  if (price.recurring?.interval === 'year') return 'annual';
-  return 'monthly';
+function formStripeAccount(value: FormDataEntryValue | null): StripeAccount {
+  const raw = String(value || 'fr');
+  const account = parseStripeAccount(raw);
+  if (!account) throw new Error(`Unknown Stripe account "${raw}".`);
+  return account;
+}
+
+async function stripeClientForProduct(
+  db: ReturnType<typeof createAdminClient>,
+  productRowId: string | null
+) {
+  if (!productRowId) return getStripeClient('fr');
+  const { data, error } = await db
+    .from('stripe_products')
+    .select('stripe_account')
+    .eq('id', productRowId)
+    .single();
+  if (error || !data) throw new Error('Product not found.');
+  return getStripeClient(stripeAccountOf(data));
 }
 
 function priceRowFields(
@@ -63,6 +78,8 @@ function priceIdFields(
 }
 
 export async function linkStripeProduct(formData: FormData) {
+  await requireAdmin();
+  const account = formStripeAccount(formData.get('stripe_account'));
   const stripeProductId = stripeId(formData.get('stripe_product_id'), 'prod_');
   const stripePriceId = stripeId(formData.get('stripe_price_id'), 'price_');
   const paymentLinkUrl = String(formData.get('payment_link_url') || '').trim() || null;
@@ -73,7 +90,20 @@ export async function linkStripeProduct(formData: FormData) {
   if (!stripeProductId) throw new Error('Stripe product ID required (prod_…).');
   if (!stripePriceId) throw new Error('Stripe price ID required (price_…).');
 
-  const stripe = await getStripeClient();
+  const db = createAdminClient();
+  const { data: existing, error: existingError } = await db
+    .from('stripe_products')
+    .select('id, stripe_account')
+    .eq('stripe_product_id', stripeProductId)
+    .maybeSingle();
+  if (existingError) throw new Error(existingError.message);
+  if (existing && stripeAccountOf(existing) !== account) {
+    throw new Error(
+      `This product is already linked on the ${stripeAccountOf(existing).toUpperCase()} Stripe account.`
+    );
+  }
+
+  const stripe = await getStripeClient(account);
   const [stripeProduct, stripePrice] = await Promise.all([
     stripe.products.retrieve(stripeProductId),
     stripe.prices.retrieve(stripePriceId),
@@ -83,19 +113,17 @@ export async function linkStripeProduct(formData: FormData) {
     throw new Error('Price does not belong to this Stripe product.');
   }
 
-  const billingType = inferBillingType(stripePrice);
-  const amount = stripePrice.unit_amount ? stripePrice.unit_amount / 100 : null;
-  if (!amount) throw new Error('Price amount is missing on Stripe.');
+  const { billingType, amount } = stripePriceBilling(stripePrice);
 
   const name = nameOverride || stripeProduct.name;
   const priceFields = priceIdFields(billingType, stripePriceId);
   const amountFields = priceRowFields(billingType, amount);
 
-  const db = createAdminClient();
   const { data: inserted, error } = await db
     .from('stripe_products')
     .upsert(
       {
+        stripe_account: account,
         stripe_product_id: stripeProductId,
         ...priceFields,
         name,
@@ -120,6 +148,8 @@ export async function linkStripeProduct(formData: FormData) {
 }
 
 export async function createStripeProduct(formData: FormData) {
+  await requireAdmin();
+  const account = formStripeAccount(formData.get('stripe_account'));
   const name = String(formData.get('name') || '').trim();
   const description = String(formData.get('description') || '').trim() || null;
   const billingType = parseBillingType(formData.get('billing_type'));
@@ -129,7 +159,7 @@ export async function createStripeProduct(formData: FormData) {
   if (!name) throw new Error('Offer name is required.');
   if (!priceAmount) throw new Error('Price is required.');
 
-  const stripe = await getStripeClient();
+  const stripe = await getStripeClient(account);
   const product = await stripe.products.create({ name, description: description ?? undefined });
 
   const price = await stripe.prices.create({
@@ -148,6 +178,7 @@ export async function createStripeProduct(formData: FormData) {
   const { data: inserted, error } = await db
     .from('stripe_products')
     .insert({
+      stripe_account: account,
       stripe_product_id: product.id,
       ...priceFields,
       name,
@@ -170,6 +201,7 @@ export async function createStripeProduct(formData: FormData) {
 }
 
 export async function saveStripeProductPaymentLink(productId: string, url: string) {
+  await requireAdmin();
   const trimmed = url.trim();
   if (!trimmed.startsWith('https://')) {
     throw new Error('Invalid payment link URL.');
@@ -189,16 +221,17 @@ export async function saveStripeProductPaymentLink(productId: string, url: strin
 }
 
 export async function archiveStripeProduct(productId: string) {
+  await requireAdmin();
   const db = createAdminClient();
   const { data: product } = await db
     .from('stripe_products')
-    .select('stripe_product_id, stripe_payment_link_id')
+    .select('stripe_product_id, stripe_payment_link_id, stripe_account')
     .eq('id', productId)
     .single();
 
   if (!product) throw new Error('Product not found.');
 
-  const stripe = await getStripeClient();
+  const stripe = await getStripeClient(stripeAccountOf(product));
   await stripe.products.update(product.stripe_product_id, { active: false });
   if (product.stripe_payment_link_id) {
     await stripe.paymentLinks.update(product.stripe_payment_link_id, { active: false });
@@ -215,6 +248,7 @@ export async function archiveStripeProduct(productId: string) {
 }
 
 export async function getStripeProductsWithStats(): Promise<StripeProductRow[]> {
+  await requireAdmin();
   const db = createAdminClient();
 
   const { data: products, error: productsError } = await db
@@ -257,6 +291,7 @@ export async function getStripeProductsWithStats(): Promise<StripeProductRow[]> 
 }
 
 export async function createStripePromoCode(formData: FormData) {
+  await requireAdmin();
   const productId = String(formData.get('stripe_product_id') || '').trim();
   let code = String(formData.get('code') || '').trim().toUpperCase();
   const discountType = String(formData.get('discount_type') || 'percent');
@@ -275,7 +310,8 @@ export async function createStripePromoCode(formData: FormData) {
     throw new Error('Percentage cannot exceed 100.');
   }
 
-  const stripe = await getStripeClient();
+  const db = createAdminClient();
+  const stripe = await stripeClientForProduct(db, productId);
   const coupon = await stripe.coupons.create({
     ...(discountType === 'percent'
       ? { percent_off: discountValue }
@@ -296,7 +332,6 @@ export async function createStripePromoCode(formData: FormData) {
     code,
   });
 
-  const db = createAdminClient();
   const { error } = await db.from('stripe_promo_codes').insert({
     stripe_product_id: productId,
     stripe_coupon_id: coupon.id,
@@ -319,11 +354,12 @@ export async function createStripePromoCode(formData: FormData) {
 }
 
 export async function ensureStripePaymentLink(productId: string): Promise<string> {
+  await requireAdmin();
   const db = createAdminClient();
   const { data: product } = await db
     .from('stripe_products')
     .select(
-      'id, stripe_price_id, stripe_monthly_price_id, stripe_annual_price_id, billing_type, stripe_payment_link_url'
+      'id, stripe_price_id, stripe_monthly_price_id, stripe_annual_price_id, billing_type, stripe_payment_link_url, stripe_account'
     )
     .eq('id', productId)
     .eq('active', true)
@@ -335,7 +371,7 @@ export async function ensureStripePaymentLink(productId: string): Promise<string
     return product.stripe_payment_link_url;
   }
 
-  const stripe = await getStripeClient();
+  const stripe = await getStripeClient(stripeAccountOf(product));
   const link = await createStripePaymentLink(stripe, db, product);
   revalidateUsersPages();
   return link;
@@ -343,11 +379,12 @@ export async function ensureStripePaymentLink(productId: string): Promise<string
 
 /** Recrée un Payment Link (utile pour Max / lifetime : customer_creation=always). */
 export async function regenerateStripePaymentLink(productId: string): Promise<string> {
+  await requireAdmin();
   const db = createAdminClient();
   const { data: product } = await db
     .from('stripe_products')
     .select(
-      'id, stripe_price_id, stripe_monthly_price_id, stripe_annual_price_id, billing_type, stripe_payment_link_id, stripe_payment_link_url'
+      'id, stripe_price_id, stripe_monthly_price_id, stripe_annual_price_id, billing_type, stripe_payment_link_id, stripe_payment_link_url, stripe_account'
     )
     .eq('id', productId)
     .eq('active', true)
@@ -355,7 +392,7 @@ export async function regenerateStripePaymentLink(productId: string): Promise<st
 
   if (!product) throw new Error('Product not found.');
 
-  const stripe = await getStripeClient();
+  const stripe = await getStripeClient(stripeAccountOf(product));
 
   if (product.stripe_payment_link_id) {
     try {
@@ -371,16 +408,17 @@ export async function regenerateStripePaymentLink(productId: string): Promise<st
 }
 
 export async function deactivateStripePromoCode(promoId: string) {
+  await requireAdmin();
   const db = createAdminClient();
   const { data: promo } = await db
     .from('stripe_promo_codes')
-    .select('stripe_promotion_code_id')
+    .select('stripe_promotion_code_id, stripe_product_id')
     .eq('id', promoId)
     .single();
 
   if (!promo) throw new Error('Promo code not found.');
 
-  const stripe = await getStripeClient();
+  const stripe = await stripeClientForProduct(db, promo.stripe_product_id);
   await stripe.promotionCodes.update(promo.stripe_promotion_code_id, { active: false });
 
   const { error } = await db.from('stripe_promo_codes').update({ active: false }).eq('id', promoId);

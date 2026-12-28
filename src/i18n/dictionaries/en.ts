@@ -511,6 +511,7 @@ export const en: Dictionary = {
     productLinked: 'Stripe offer saved',
     createProduct: 'Create offer on Stripe',
     formName: 'Offer name',
+    formStripeAccount: 'Stripe account',
     formBillingType: 'Billing type',
     formPrice: 'Price (€)',
     formMonthly: 'Monthly price (€)',
