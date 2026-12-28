@@ -69,7 +69,7 @@ export async function grantAdminPremiumAccess(
       subscription_plan: plan,
       subscription_status: status,
       subscription_expires_at: isLifetime ? null : params.expiresAt ?? null,
-      ...(isLifetime ? { stripe_subscription_id: null } : {}),
+      stripe_subscription_id: null,
       updated_at: now,
     })
     .eq('id', params.userId);
