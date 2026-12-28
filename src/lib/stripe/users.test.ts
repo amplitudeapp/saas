@@ -15,11 +15,13 @@ const product = (billing_type: string) => ({
   annual_price: 298,
 });
 
+let grantCalls: { op: string; payload?: unknown }[] = [];
+
 async function grant(billingType: string, plan: 'monthly' | 'annual') {
   const { db, calls } = fakeDb((call) =>
     call.table === 'stripe_products' ? { data: product(billingType), error: null } : { data: null, error: null }
   );
-  await grantAdminPremiumAccess(db as unknown as Db, null, {
+  await grantAdminPremiumAccess(db as unknown as Db, {
     userId: 'user-1',
     email: 'a@example.com',
     firstName: '',
@@ -29,6 +31,7 @@ async function grant(billingType: string, plan: 'monthly' | 'annual') {
     expiresAt: '2027-06-01T00:00:00.000Z',
   });
   const profileUpdate = calls.find((c) => c.table === 'profiles' && c.op === 'update');
+  grantCalls = calls;
   return profileUpdate?.payload as Record<string, unknown>;
 }
 
@@ -48,6 +51,16 @@ describe('grantAdminPremiumAccess', () => {
       const payload = await grant(billingType, plan);
       expect(payload).toHaveProperty('stripe_subscription_id', null);
       expect(payload).toMatchObject({ subscription_status: 'active' });
+    }
+  );
+
+  it.each(['monthly', 'annual', 'lifetime'])(
+    'a %s grant never writes a stripe_customer_id (S2)',
+    async (billingType) => {
+      await grant(billingType, 'monthly');
+      const writes = grantCalls.filter((c) => c.op !== 'select');
+      expect(writes.length).toBeGreaterThan(0);
+      for (const write of writes) expect(write.payload).not.toHaveProperty('stripe_customer_id');
     }
   );
 });

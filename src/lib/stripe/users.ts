@@ -14,10 +14,12 @@ export function mapStripeSubscriptionStatus(
   return 'none';
 }
 
-/** Accès premium accordé par l'admin — sans créer d'abonnement Stripe facturé. */
+/**
+ * Admin-granted premium access. Creates no Stripe customer: a customer made here
+ * would live on one account only and could never prove a later purchase on the other.
+ */
 export async function grantAdminPremiumAccess(
   db: Db,
-  stripe: Stripe | null,
   params: {
     userId: string;
     email: string;
@@ -37,19 +39,6 @@ export async function grantAdminPremiumAccess(
     .single();
 
   if (!product) throw new Error('Stripe product not found.');
-
-  if (stripe) {
-    try {
-      await createStripeCustomerOnly(db, stripe, {
-        userId: params.userId,
-        email: params.email,
-        firstName: params.firstName,
-        lastName: params.lastName,
-      });
-    } catch {
-      /* Stripe customer optional for admin-granted access */
-    }
-  }
 
   const status = params.subscriptionStatus ?? 'active';
   const isLifetime = product.billing_type === 'lifetime';
@@ -181,29 +170,4 @@ export async function attachStripeSubscription(
     },
     { onConflict: 'user_id,product_id' }
   );
-}
-
-export async function createStripeCustomerOnly(
-  db: Db,
-  stripe: Stripe,
-  params: {
-    userId: string;
-    email: string;
-    firstName: string;
-    lastName: string;
-  }
-) {
-  const customer = await stripe.customers.create({
-    email: params.email,
-    name: [params.firstName, params.lastName].filter(Boolean).join(' ') || undefined,
-    metadata: { supabase_user_id: params.userId },
-  });
-
-  await db
-    .from('profiles')
-    .update({
-      stripe_customer_id: customer.id,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', params.userId);
 }

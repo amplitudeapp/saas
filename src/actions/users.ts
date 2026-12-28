@@ -4,7 +4,7 @@ import { after } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getStripeClient } from '@/lib/stripe/server';
-import { createStripeCustomerOnly, grantAdminPremiumAccess } from '@/lib/stripe/users';
+import { grantAdminPremiumAccess } from '@/lib/stripe/users';
 import { revokeStripeSubscription } from '@/lib/stripe/revoke';
 import { sendSubscriptionAdminNotification } from '@/lib/email/subscription-notify';
 import { formatStripeProductPrice } from '@/lib/stripe/product';
@@ -224,13 +224,7 @@ export async function createUser(formData: FormData): Promise<CreateUserResult> 
 
   try {
     if (accessType === 'premium' && stripeProductId) {
-      let stripe = null;
-      try {
-        stripe = await getStripeClient();
-      } catch {
-        /* Customer Stripe optionnel pour un accès premium admin */
-      }
-      await grantAdminPremiumAccess(db, stripe, {
+      await grantAdminPremiumAccess(db, {
         userId,
         email,
         firstName,
@@ -241,12 +235,6 @@ export async function createUser(formData: FormData): Promise<CreateUserResult> 
         expiresAt,
       });
     } else if (accessType === 'premium') {
-      try {
-        const stripe = await getStripeClient();
-        await createStripeCustomerOnly(db, stripe, { userId, email, firstName, lastName });
-      } catch {
-        /* Stripe optional when no product selected */
-      }
       if (subscriptionStatus !== 'none') {
         const { error: profileError } = await db
           .from('profiles')
