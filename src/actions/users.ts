@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getStripeClient } from '@/lib/stripe/server';
 import { createStripeCustomerOnly, grantAdminPremiumAccess } from '@/lib/stripe/users';
+import { revokeStripeSubscription } from '@/lib/stripe/revoke';
 import { sendSubscriptionAdminNotification } from '@/lib/email/subscription-notify';
 import { formatStripeProductPrice } from '@/lib/stripe/product';
 import { createTranslator, getLocale } from '@/i18n';
@@ -107,44 +108,7 @@ export async function updateUserSubscription(formData: FormData) {
 
 export async function revokeUserSubscription(userId: string) {
   await requireAdmin();
-  const db = createAdminClient();
-  const now = new Date().toISOString();
-
-  const { data: profile } = await db
-    .from('profiles')
-    .select('stripe_subscription_id')
-    .eq('id', userId)
-    .maybeSingle();
-
-  if (profile?.stripe_subscription_id) {
-    try {
-      const stripe = await getStripeClient();
-      await stripe.subscriptions.cancel(profile.stripe_subscription_id);
-    } catch {
-      /* Le profil sera quand même passé en gratuit côté app */
-    }
-  }
-
-  const { error: profileError } = await db
-    .from('profiles')
-    .update({
-      subscription_status: 'none',
-      subscription_expires_at: null,
-      stripe_subscription_id: null,
-      updated_at: now,
-    })
-    .eq('id', userId);
-
-  if (profileError) throw new Error(profileError.message);
-
-  await db
-    .from('subscriptions')
-    .update({
-      status: 'cancelled',
-      cancelled_at: now,
-      expires_at: now,
-    })
-    .eq('user_id', userId);
+  await revokeStripeSubscription(createAdminClient(), getStripeClient, userId);
 
   revalidatePath('/users');
   revalidatePath(`/users/${userId}`);
@@ -335,22 +299,6 @@ export async function createUser(formData: FormData): Promise<CreateUserResult> 
 
 export async function suspendUser(userId: string) {
   await requireAdmin();
-  const db = createAdminClient();
-  const { data: profile } = await db
-    .from('profiles')
-    .select('stripe_subscription_id')
-    .eq('id', userId)
-    .single();
-
-  if (profile?.stripe_subscription_id) {
-    try {
-      const stripe = await getStripeClient();
-      await stripe.subscriptions.cancel(profile.stripe_subscription_id);
-    } catch {
-      /* profile will still be updated locally */
-    }
-  }
-
   await revokeUserSubscription(userId);
 }
 

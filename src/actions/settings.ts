@@ -5,10 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { encryptSetting } from '@/lib/settings-crypto';
 import { requireAdmin } from '@/lib/server-auth';
 import { createTranslator, getLocale } from '@/i18n';
-import {
-  getStripeSecretKey,
-  STRIPE_SECRET_SETTING_KEY,
-} from '@/lib/stripe/server';
+import { stripeSecretSettingKey } from '@/lib/stripe/accounts';
 import {
   getDefaultNewsletterFooterLogoUrl,
   getResendApiKey,
@@ -55,7 +52,7 @@ export async function saveStripeSecretKey(formData: FormData): Promise<SettingsA
 
     const { error } = await db.from('app_settings').upsert(
       {
-        key: STRIPE_SECRET_SETTING_KEY,
+        key: stripeSecretSettingKey('fr'),
         value: encrypted,
         updated_at: new Date().toISOString(),
       },
@@ -83,7 +80,7 @@ export async function disconnectStripe(): Promise<SettingsActionResult> {
 
   try {
     const db = createAdminClient();
-    const { error } = await db.from('app_settings').delete().eq('key', STRIPE_SECRET_SETTING_KEY);
+    const { error } = await db.from('app_settings').delete().eq('key', stripeSecretSettingKey('fr'));
     if (error) return { ok: false, error: error.message };
 
     revalidatePath('/settings');
