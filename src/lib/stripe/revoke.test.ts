@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fakeDb, type DbCall } from '@/test-utils/fake-db';
-import type { StripeAccount } from './accounts';
+import { StripeNotConfiguredError, type StripeAccount } from './accounts';
 import { revokeStripeSubscription, type RevokeDb, type StripeClientFor } from './revoke';
 
 const NOW = '2026-12-28T12:00:00.000Z';
@@ -32,7 +32,7 @@ function setup(
   const { cancel, retrieve } = shared;
   const getClient = vi.fn(async (account: StripeAccount) => {
     if (byAccount[account] === 'unconfigured') {
-      throw new Error(`Stripe (${account.toUpperCase()}) is not connected.`);
+      throw new StripeNotConfiguredError(account);
     }
     return { subscriptions: perAccount[account] ?? shared };
   });
@@ -210,6 +210,28 @@ describe('revokeStripeSubscription — dual account', () => {
     expect(getClient).not.toHaveBeenCalled();
     expect(calls.filter((c) => c.op !== 'select')).toEqual([]);
   });
+
+  const otherClientFailures = [
+    ['decrypt mismatch', new Error('Unsupported state or unable to authenticate data')],
+    ['app_settings read error', new Error('connection reset')],
+  ] as const;
+
+  it.each(otherClientFailures)(
+    'keeps the profile when the other account client fails to build (%s) (F1-residual)',
+    async (_name, failure) => {
+      const t = setup(
+        { stripe_subscription_id: 'sub_fr_live', stripe_account: 'ae' },
+        {},
+        { ae: { cancel: async () => Promise.reject(stripeError('resource_missing')) } }
+      );
+      t.getClient.mockImplementation(async (account: StripeAccount) => {
+        if (account === 'fr') throw failure;
+        return { subscriptions: t.perAccount.ae! };
+      });
+      await expect(t.run()).rejects.toThrow(failure.message);
+      expect(t.writes()).toEqual([]);
+    }
+  );
 
   const accounts: StripeAccount[] = ['fr', 'ae'];
   const outcomes = [

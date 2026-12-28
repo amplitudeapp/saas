@@ -1,6 +1,11 @@
 import type Stripe from 'stripe';
 import type { createAdminClient } from '@/lib/supabase/admin';
-import { STRIPE_ACCOUNTS, stripeAccountOf, type StripeAccount } from './accounts';
+import {
+  STRIPE_ACCOUNTS,
+  StripeNotConfiguredError,
+  stripeAccountOf,
+  type StripeAccount,
+} from './accounts';
 
 export type RevokeDb = ReturnType<typeof createAdminClient>;
 export type StripeClientFor = (account: StripeAccount) => Promise<Pick<Stripe, 'subscriptions'>>;
@@ -35,7 +40,10 @@ async function cancelOnAnyAccount(
   if (outcome === 'done') return;
 
   const other = STRIPE_ACCOUNTS.find((a) => a !== account)!;
-  const otherClient = await getClient(other).catch(() => null);
+  const otherClient = await getClient(other).catch((error: unknown) => {
+    if (error instanceof StripeNotConfiguredError) return null;
+    throw error;
+  });
   if (!otherClient) return;
   await cancelOrConfirmCanceled(otherClient, subscriptionId);
 }

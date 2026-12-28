@@ -12,6 +12,13 @@ const SECRET_SETTING_KEYS: Record<StripeAccount, string> = {
   ae: 'stripe_secret_key_ae',
 };
 
+export class StripeNotConfiguredError extends Error {
+  constructor(readonly account: StripeAccount) {
+    super(`Stripe (${account.toUpperCase()}) is not connected. Add your API key in Settings.`);
+    this.name = 'StripeNotConfiguredError';
+  }
+}
+
 export function stripeSecretSettingKey(account: StripeAccount): string {
   return SECRET_SETTING_KEYS[account];
 }
