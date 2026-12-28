@@ -1,6 +1,6 @@
 import type Stripe from 'stripe';
 import type { createAdminClient } from '@/lib/supabase/admin';
-import { stripeAccountOf, type StripeAccount } from './accounts';
+import { STRIPE_ACCOUNTS, stripeAccountOf, type StripeAccount } from './accounts';
 
 export type RevokeDb = ReturnType<typeof createAdminClient>;
 export type StripeClientFor = (account: StripeAccount) => Promise<Pick<Stripe, 'subscriptions'>>;
@@ -9,18 +9,35 @@ function isResourceMissing(error: unknown): boolean {
   return (error as { code?: unknown } | null)?.code === 'resource_missing';
 }
 
+const NO_LONGER_BILLING = new Set(['canceled', 'incomplete_expired']);
+
 async function cancelOrConfirmCanceled(
   stripe: Pick<Stripe, 'subscriptions'>,
   subscriptionId: string
-) {
+): Promise<'done' | 'missing'> {
   try {
     await stripe.subscriptions.cancel(subscriptionId);
+    return 'done';
   } catch (error) {
-    if (isResourceMissing(error)) return;
+    if (isResourceMissing(error)) return 'missing';
     const current = await stripe.subscriptions.retrieve(subscriptionId).catch(() => null);
-    if (current?.status === 'canceled') return;
+    if (current && NO_LONGER_BILLING.has(current.status)) return 'done';
     throw error;
   }
+}
+
+async function cancelOnAnyAccount(
+  getClient: StripeClientFor,
+  account: StripeAccount,
+  subscriptionId: string
+) {
+  const outcome = await cancelOrConfirmCanceled(await getClient(account), subscriptionId);
+  if (outcome === 'done') return;
+
+  const other = STRIPE_ACCOUNTS.find((a) => a !== account)!;
+  const otherClient = await getClient(other).catch(() => null);
+  if (!otherClient) return;
+  await cancelOrConfirmCanceled(otherClient, subscriptionId);
 }
 
 export async function revokeStripeSubscription(
@@ -38,8 +55,7 @@ export async function revokeStripeSubscription(
   if (readError) throw new Error(readError.message);
 
   if (profile?.stripe_subscription_id) {
-    const stripe = await getClient(stripeAccountOf(profile));
-    await cancelOrConfirmCanceled(stripe, profile.stripe_subscription_id);
+    await cancelOnAnyAccount(getClient, stripeAccountOf(profile), profile.stripe_subscription_id);
   }
 
   const { error: profileError } = await db
