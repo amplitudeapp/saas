@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fakeDb, type DbCall } from '@/test-utils/fake-db';
 import { StripeNotConfiguredError, type StripeAccount } from './accounts';
-import { revokeStripeSubscription, type RevokeDb, type StripeClientFor } from './revoke';
+import {
+  revokeStripeSubscription,
+  subscriptionIdsToCancel,
+  type RevokeDb,
+  type StripeClientFor,
+} from './revoke';
 
 const NOW = '2026-12-28T12:00:00.000Z';
 
@@ -13,13 +18,15 @@ type StripeStubs = {
 function setup(
   profile: Record<string, unknown> | null,
   stripe: StripeStubs = {},
-  byAccount: Partial<Record<StripeAccount, StripeStubs | 'unconfigured'>> = {}
+  byAccount: Partial<Record<StripeAccount, StripeStubs | 'unconfigured'>> = {},
+  rows: Record<string, unknown>[] = []
 ) {
-  const { db, calls } = fakeDb((call: DbCall) =>
-    call.table === 'profiles' && call.op === 'select'
-      ? { data: profile, error: null }
-      : { data: null, error: null }
-  );
+  const { db, calls } = fakeDb((call: DbCall) => {
+    if (call.op !== 'select') return { data: null, error: null };
+    if (call.table === 'profiles') return { data: profile, error: null };
+    if (call.table === 'subscriptions') return { data: rows, error: null };
+    return { data: null, error: null };
+  });
   const clientFor = (stubs: StripeStubs) => ({
     cancel: vi.fn(stubs.cancel ?? (async () => ({ status: 'canceled' }))),
     retrieve: vi.fn(stubs.retrieve ?? (async () => ({ status: 'active' }))),
@@ -291,4 +298,126 @@ describe('revokeStripeSubscription — dual account', () => {
       }
     }
   );
+});
+
+describe('revokeStripeSubscription — subs held only by subscriptions rows (S1)', () => {
+  it('cancels a leftover FR sub of an ae profile whose stripe_subscription_id is null, before writing anything', async () => {
+    const order: string[] = [];
+    const t = setup(
+      { stripe_subscription_id: null, stripe_account: 'ae' },
+      {},
+      {
+        ae: { cancel: async () => Promise.reject(stripeError('resource_missing')) },
+        fr: {
+          cancel: async (id) => {
+            order.push(`cancel:${id}`);
+            return { status: 'canceled' };
+          },
+        },
+      },
+      [{ stripe_subscription_id: 'sub_FR' }]
+    );
+    await t.run();
+    expect(t.perAccount.fr!.cancel).toHaveBeenCalledWith('sub_FR');
+    expect(t.writes()).toHaveLength(2);
+    const firstWrite = t.calls.findIndex((c) => c.op !== 'select');
+    const rowsRead = t.calls.findIndex((c) => c.table === 'subscriptions' && c.op === 'select');
+    expect(rowsRead).toBeGreaterThanOrEqual(0);
+    expect(rowsRead).toBeLessThan(firstWrite);
+    expect(order).toEqual(['cancel:sub_FR']);
+  });
+
+  it('reads only active or grace_period rows of the member', async () => {
+    const t = setup({ stripe_subscription_id: null, stripe_account: 'ae' }, {}, {}, []);
+    await t.run();
+    const read = t.calls.find((c) => c.table === 'subscriptions' && c.op === 'select');
+    expect(read?.filters).toEqual(
+      expect.arrayContaining([
+        ['user_id', 'user-1'],
+        ['status', ['active', 'grace_period']],
+      ])
+    );
+  });
+
+  it('cancels both the profile sub and a different sub held by a row', async () => {
+    const t = setup(
+      { stripe_subscription_id: 'sub_AE', stripe_account: 'ae' },
+      {},
+      {
+        ae: {
+          cancel: async (id) =>
+            id === 'sub_AE' ? { status: 'canceled' } : Promise.reject(stripeError('resource_missing')),
+        },
+        fr: {},
+      },
+      [{ stripe_subscription_id: 'sub_AE' }, { stripe_subscription_id: 'sub_FR' }, { stripe_subscription_id: null }]
+    );
+    await t.run();
+    expect(t.perAccount.ae!.cancel).toHaveBeenCalledWith('sub_AE');
+    expect(t.perAccount.ae!.cancel).toHaveBeenCalledTimes(2);
+    expect(t.perAccount.fr!.cancel).toHaveBeenCalledWith('sub_FR');
+    expect(t.perAccount.fr!.cancel).not.toHaveBeenCalledWith('sub_AE');
+    expect(t.writes()).toHaveLength(2);
+  });
+
+  it('throws and frees nothing when a row sub still bills and cannot be cancelled', async () => {
+    const t = setup(
+      { stripe_subscription_id: null, stripe_account: 'ae' },
+      {},
+      {
+        ae: { cancel: async () => Promise.reject(stripeError('resource_missing')) },
+        fr: {
+          cancel: async () => Promise.reject(stripeError('api_error', 'FR down')),
+          retrieve: async () => ({ status: 'active' }),
+        },
+      },
+      [{ stripe_subscription_id: 'sub_FR' }]
+    );
+    await expect(t.run()).rejects.toThrow('FR down');
+    expect(t.writes()).toEqual([]);
+  });
+
+  it('throws and frees nothing when the subscriptions rows cannot be read', async () => {
+    const { db, calls } = fakeDb((call) =>
+      call.op !== 'select'
+        ? { data: null, error: null }
+        : call.table === 'profiles'
+          ? { data: { stripe_subscription_id: null, stripe_account: 'ae' }, error: null }
+          : { data: null, error: { message: 'rows boom' } }
+    );
+    const getClient = vi.fn();
+    await expect(
+      revokeStripeSubscription(
+        db as unknown as RevokeDb,
+        getClient as unknown as StripeClientFor,
+        'user-1',
+        NOW
+      )
+    ).rejects.toThrow('rows boom');
+    expect(calls.filter((c) => c.op !== 'select')).toEqual([]);
+  });
+
+  it('frees a member whose row sub is missing on both accounts', async () => {
+    const missing = { cancel: async () => Promise.reject(stripeError('resource_missing')) };
+    const t = setup(
+      { stripe_subscription_id: null, stripe_account: 'ae' },
+      {},
+      { ae: missing, fr: missing },
+      [{ stripe_subscription_id: 'sub_gone' }]
+    );
+    await t.run();
+    expect(t.writes()).toHaveLength(2);
+  });
+});
+
+describe('subscriptionIdsToCancel', () => {
+  it.each([
+    [null, [], []],
+    ['sub_A', [], ['sub_A']],
+    [null, [{ stripe_subscription_id: 'sub_FR' }], ['sub_FR']],
+    ['sub_A', [{ stripe_subscription_id: 'sub_A' }, { stripe_subscription_id: null }, {}], ['sub_A']],
+    ['sub_A', [{ stripe_subscription_id: 'sub_B' }, { stripe_subscription_id: '' }], ['sub_A', 'sub_B']],
+  ] as const)('profile=%s rows=%j -> %j', (profileId, rows, expected) => {
+    expect(subscriptionIdsToCancel(profileId, [...rows])).toEqual(expected);
+  });
 });

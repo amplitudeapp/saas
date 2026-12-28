@@ -48,6 +48,14 @@ async function cancelOnAnyAccount(
   await cancelOrConfirmCanceled(otherClient, subscriptionId);
 }
 
+export function subscriptionIdsToCancel(
+  profileSubscriptionId: string | null | undefined,
+  rows: { stripe_subscription_id?: string | null }[]
+): string[] {
+  const ids = [profileSubscriptionId, ...rows.map((row) => row.stripe_subscription_id)];
+  return [...new Set(ids.filter((id): id is string => typeof id === 'string' && id.length > 0))];
+}
+
 export async function revokeStripeSubscription(
   db: RevokeDb,
   getClient: StripeClientFor,
@@ -62,8 +70,20 @@ export async function revokeStripeSubscription(
 
   if (readError) throw new Error(readError.message);
 
-  if (profile?.stripe_subscription_id) {
-    await cancelOnAnyAccount(getClient, stripeAccountOf(profile), profile.stripe_subscription_id);
+  const { data: rows, error: rowsReadError } = await db
+    .from('subscriptions')
+    .select('stripe_subscription_id')
+    .eq('user_id', userId)
+    .in('status', ['active', 'grace_period']);
+
+  if (rowsReadError) throw new Error(rowsReadError.message);
+
+  const subscriptionIds = subscriptionIdsToCancel(profile?.stripe_subscription_id, rows ?? []);
+  if (subscriptionIds.length > 0) {
+    const account = stripeAccountOf(profile);
+    for (const subscriptionId of subscriptionIds) {
+      await cancelOnAnyAccount(getClient, account, subscriptionId);
+    }
   }
 
   const { error: profileError } = await db
