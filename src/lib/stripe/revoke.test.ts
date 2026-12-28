@@ -18,6 +18,9 @@ type StripeStubs = {
   retrieve?: (id: string) => Promise<{ status: string }>;
   list?: (params: Record<string, unknown>) => Promise<ListResult>;
   customers?: (params: Record<string, unknown>) => Promise<{ data: { id: string }[]; has_more: boolean }>;
+  search?: (
+    params: Record<string, unknown>
+  ) => Promise<{ data: { id: string }[]; has_more: boolean; next_page?: string | null }>;
 };
 
 const rowsMatching = (rows: Record<string, unknown>[], call: DbCall) => {
@@ -46,6 +49,7 @@ function setup(
     retrieve: vi.fn(stubs.retrieve ?? (async () => ({ status: 'active' }))),
     list: vi.fn(stubs.list ?? (async () => ({ data: [], has_more: false }))),
     customersList: vi.fn(stubs.customers ?? (async () => ({ data: [], has_more: false }))),
+    customersSearch: vi.fn(stubs.search ?? (async () => ({ data: [], has_more: false, next_page: null }))),
   });
   const shared = clientFor(stripe);
   const perAccount: Partial<Record<StripeAccount, ReturnType<typeof clientFor>>> = {};
@@ -57,8 +61,7 @@ function setup(
     if (byAccount[account] === 'unconfigured') {
       throw new StripeNotConfiguredError(account);
     }
-    const client = perAccount[account] ?? shared;
-    return { subscriptions: client, customers: { list: client.customersList } };
+    return asStripe(perAccount[account] ?? shared);
   });
   const run = () =>
     revokeStripeSubscription(
@@ -69,6 +72,14 @@ function setup(
     );
   const writes = () => calls.filter((c) => c.op !== 'select');
   return { run, calls, writes, cancel, retrieve, getClient, perAccount };
+}
+
+type FakeClient = {
+  customersList: (...args: never[]) => unknown;
+  customersSearch: (...args: never[]) => unknown;
+};
+function asStripe<T extends FakeClient>(client: T) {
+  return { subscriptions: client, customers: { list: client.customersList, search: client.customersSearch } };
 }
 
 const stripeError = (code: string, message = code) => Object.assign(new Error(message), { code });
@@ -250,7 +261,7 @@ describe('revokeStripeSubscription — dual account', () => {
       );
       t.getClient.mockImplementation(async (account: StripeAccount) => {
         if (account === 'fr') throw failure;
-        return { subscriptions: t.perAccount.ae!, customers: { list: t.perAccount.ae!.customersList } };
+        return asStripe(t.perAccount.ae!);
       });
       await expect(t.run()).rejects.toThrow(failure.message);
       expect(t.writes()).toEqual([]);
@@ -547,7 +558,7 @@ describe('revokeStripeSubscription — asks Stripe for the customer subs (S2)', 
     );
     t.getClient.mockImplementation(async (account: StripeAccount) => {
       if (account === 'fr') throw new Error('Unsupported state or unable to authenticate data');
-      return { subscriptions: t.perAccount.ae!, customers: { list: t.perAccount.ae!.customersList } };
+      return asStripe(t.perAccount.ae!);
     });
     await expect(t.run()).rejects.toThrow('unable to authenticate');
     expect(t.writes()).toEqual([]);
@@ -663,6 +674,56 @@ describe('revokeStripeSubscription — UAE subs matched only by email (ignored u
     expect(t.writes()).toEqual([]);
   });
 
+  it('finds the UAE customer by case-insensitive search when the typed email casing differs', async () => {
+    const order: string[] = [];
+    const t = setup(
+      { ...FR_PROFILE, email: ' Marie.Dupont@gmail.com ' },
+      {},
+      {
+        fr: { list: subsOf({ cus_FR: [{ id: 'sub_FR', status: 'active' }] }) },
+        ae: {
+          customers: async () => ({ data: [], has_more: false }),
+          search: async () => ({ data: [{ id: 'cus_AE_new' }], has_more: false, next_page: null }),
+          list: subsOf({ cus_AE_new: [{ id: 'sub_AE', status: 'active' }] }),
+          cancel: async (id) => {
+            order.push(`cancel:${id}:writes=${t.writes().length}`);
+            return { status: 'canceled' };
+          },
+        },
+      },
+      [{ stripe_subscription_id: 'sub_FR', status: 'active' }]
+    );
+    await t.run();
+    expect(t.perAccount.ae!.customersList).toHaveBeenCalledWith({ email: 'marie.dupont@gmail.com', limit: 100 });
+    expect(t.perAccount.ae!.customersSearch).toHaveBeenCalledWith({
+      query: "email:'Marie.Dupont@gmail.com'",
+      limit: 100,
+    });
+    expect(order).toEqual(['cancel:sub_AE:writes=0']);
+    expect(t.perAccount.fr!.customersList).not.toHaveBeenCalled();
+    expect(t.perAccount.fr!.customersSearch).not.toHaveBeenCalled();
+    expect(t.writes()).toHaveLength(2);
+  });
+
+  it('escapes quotes and backslashes in the search query', async () => {
+    const t = setup({ ...FR_PROFILE, email: "o'brien\\x@example.com" }, {}, { fr: {}, ae: {} });
+    await t.run();
+    expect(t.perAccount.ae!.customersSearch).toHaveBeenCalledWith({
+      query: "email:'o\\'brien\\\\x@example.com'",
+      limit: 100,
+    });
+  });
+
+  it.each([
+    ['fails', async () => Promise.reject(stripeError('api_error', 'AE search down'))],
+    ['has more results', async () => ({ data: [{ id: 'cus_AE_new' }], has_more: true, next_page: null })],
+    ['has a next page', async () => ({ data: [{ id: 'cus_AE_new' }], has_more: false, next_page: 'p2' })],
+  ])('throws and frees nothing when the UAE customer search %s', async (_name, search) => {
+    const t = setup(FR_PROFILE, {}, { fr: {}, ae: { search } });
+    await expect(t.run()).rejects.toThrow();
+    expect(t.writes()).toEqual([]);
+  });
+
   it('does not look customers up by email on the FR account (FR behaviour kept)', async () => {
     const t = setup(FR_PROFILE, {}, {
       fr: { list: subsOf({ cus_FR: [{ id: 'sub_FR', status: 'active' }] }) },
@@ -670,6 +731,7 @@ describe('revokeStripeSubscription — UAE subs matched only by email (ignored u
     });
     await t.run();
     expect(t.perAccount.fr!.customersList).not.toHaveBeenCalled();
+    expect(t.perAccount.fr!.customersSearch).not.toHaveBeenCalled();
     expect(t.perAccount.fr!.cancel).toHaveBeenCalledTimes(1);
     expect(t.writes()).toHaveLength(2);
   });

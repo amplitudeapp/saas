@@ -39,12 +39,20 @@ async function customerIdsOn(
   email: string | null
 ): Promise<string[]> {
   const ids = new Set<string>(storedCustomerId ? [storedCustomerId] : []);
-  if (email && ACCOUNTS_SEARCHED_BY_EMAIL.includes(account)) {
-    const page = await stripe.customers.list({ email, limit: 100 });
-    if (page.has_more) {
-      throw new Error(`Too many customers share this email on ${account} to revoke safely.`);
+  const trimmed = email?.trim();
+  if (trimmed && ACCOUNTS_SEARCHED_BY_EMAIL.includes(account)) {
+    // `customers.list` matches the email case-sensitively; search does not.
+    const quoted = trimmed.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const pages = [
+      await stripe.customers.list({ email: trimmed.toLowerCase(), limit: 100 }),
+      await stripe.customers.search({ query: `email:'${quoted}'`, limit: 100 }),
+    ];
+    for (const page of pages) {
+      if (page.has_more || ('next_page' in page && page.next_page)) {
+        throw new Error(`Too many customers share this email on ${account} to revoke safely.`);
+      }
+      for (const customer of page.data) ids.add(customer.id);
     }
-    for (const customer of page.data) ids.add(customer.id);
   }
   return [...ids];
 }
