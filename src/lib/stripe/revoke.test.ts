@@ -10,9 +10,22 @@ import {
 
 const NOW = '2026-12-28T12:00:00.000Z';
 
+type ListedSub = { id: string; status: string };
+type ListResult = { data: ListedSub[]; has_more: boolean };
+
 type StripeStubs = {
   cancel?: (id: string) => Promise<unknown>;
   retrieve?: (id: string) => Promise<{ status: string }>;
+  list?: (params: Record<string, unknown>) => Promise<ListResult>;
+};
+
+const rowsMatching = (rows: Record<string, unknown>[], call: DbCall) => {
+  const statusFilter = call.filters.find(([col]) => col === 'status');
+  if (!statusFilter) return rows;
+  const allowed = statusFilter[1];
+  return rows.filter((row) =>
+    Array.isArray(allowed) ? allowed.includes(row.status ?? 'active') : row.status === allowed
+  );
 };
 
 function setup(
@@ -24,12 +37,13 @@ function setup(
   const { db, calls } = fakeDb((call: DbCall) => {
     if (call.op !== 'select') return { data: null, error: null };
     if (call.table === 'profiles') return { data: profile, error: null };
-    if (call.table === 'subscriptions') return { data: rows, error: null };
+    if (call.table === 'subscriptions') return { data: rowsMatching(rows, call), error: null };
     return { data: null, error: null };
   });
   const clientFor = (stubs: StripeStubs) => ({
     cancel: vi.fn(stubs.cancel ?? (async () => ({ status: 'canceled' }))),
     retrieve: vi.fn(stubs.retrieve ?? (async () => ({ status: 'active' }))),
+    list: vi.fn(stubs.list ?? (async () => ({ data: [], has_more: false }))),
   });
   const shared = clientFor(stripe);
   const perAccount: Partial<Record<StripeAccount, ReturnType<typeof clientFor>>> = {};
@@ -327,16 +341,11 @@ describe('revokeStripeSubscription — subs held only by subscriptions rows (S1)
     expect(order).toEqual(['cancel:sub_FR']);
   });
 
-  it('reads only active or grace_period rows of the member', async () => {
+  it('reads every row of the member, whatever its status', async () => {
     const t = setup({ stripe_subscription_id: null, stripe_account: 'ae' }, {}, {}, []);
     await t.run();
     const read = t.calls.find((c) => c.table === 'subscriptions' && c.op === 'select');
-    expect(read?.filters).toEqual(
-      expect.arrayContaining([
-        ['user_id', 'user-1'],
-        ['status', ['active', 'grace_period']],
-      ])
-    );
+    expect(read?.filters).toEqual([['user_id', 'user-1']]);
   });
 
   it('cancels both the profile sub and a different sub held by a row', async () => {
@@ -407,6 +416,174 @@ describe('revokeStripeSubscription — subs held only by subscriptions rows (S1)
     );
     await t.run();
     expect(t.writes()).toHaveLength(2);
+  });
+});
+
+describe('revokeStripeSubscription — asks Stripe for the customer subs (S2)', () => {
+  const live = (id: string, status = 'active') => async () => ({
+    data: [{ id, status }],
+    has_more: false,
+  });
+
+  it('cancels a leftover FR sub held only by a cancelled row, before writing anything', async () => {
+    const order: string[] = [];
+    const t = setup(
+      { stripe_subscription_id: 'sub_AE', stripe_account: 'ae', stripe_customer_id: 'cus_1' },
+      {},
+      {
+        ae: {
+          list: live('sub_AE'),
+          cancel: async (id) =>
+            id === 'sub_AE' ? { status: 'canceled' } : Promise.reject(stripeError('resource_missing')),
+        },
+        fr: {
+          list: live('sub_FR'),
+          cancel: async (id) => {
+            order.push(`cancel:${id}:writes=${t.writes().length}`);
+            return { status: 'canceled' };
+          },
+        },
+      },
+      [
+        { stripe_subscription_id: 'sub_AE', status: 'active' },
+        { stripe_subscription_id: 'sub_FR', status: 'cancelled' },
+      ]
+    );
+    await t.run();
+    expect(t.perAccount.fr!.cancel).toHaveBeenCalledWith('sub_FR');
+    expect(order).toContain('cancel:sub_FR:writes=0');
+    expect(t.writes()).toHaveLength(2);
+  });
+
+  it('cancels a billing FR sub listed for the customer even when no row holds it', async () => {
+    const t = setup(
+      { stripe_subscription_id: 'sub_AE', stripe_account: 'ae', stripe_customer_id: 'cus_1' },
+      {},
+      { ae: { list: live('sub_AE') }, fr: { list: live('sub_FR', 'past_due') } },
+      [{ stripe_subscription_id: 'sub_AE', status: 'active' }]
+    );
+    await t.run();
+    expect(t.perAccount.fr!.list).toHaveBeenCalledWith({
+      customer: 'cus_1',
+      status: 'all',
+      limit: 100,
+    });
+    expect(t.perAccount.fr!.cancel).toHaveBeenCalledWith('sub_FR');
+    expect(t.perAccount.ae!.cancel).toHaveBeenCalledWith('sub_AE');
+    expect(t.writes()).toHaveLength(2);
+  });
+
+  it.each(['active', 'trialing', 'past_due', 'unpaid'])('cancels a listed %s sub', async (status) => {
+    const t = setup(
+      { stripe_subscription_id: null, stripe_account: 'fr', stripe_customer_id: 'cus_1' },
+      {},
+      { fr: { list: live('sub_X', status) }, ae: 'unconfigured' }
+    );
+    await t.run();
+    expect(t.perAccount.fr!.cancel).toHaveBeenCalledWith('sub_X');
+  });
+
+  it.each(['canceled', 'incomplete_expired', 'incomplete'])(
+    'leaves a listed %s sub alone',
+    async (status) => {
+      const t = setup(
+        { stripe_subscription_id: null, stripe_account: 'fr', stripe_customer_id: 'cus_1' },
+        {},
+        { fr: { list: live('sub_X', status) }, ae: 'unconfigured' }
+      );
+      await t.run();
+      expect(t.perAccount.fr!.cancel).not.toHaveBeenCalled();
+      expect(t.writes()).toHaveLength(2);
+    }
+  );
+
+  it('skips an account whose key is absent (FR-only member)', async () => {
+    const t = setup(
+      { stripe_subscription_id: 'sub_fr_1', stripe_account: 'fr', stripe_customer_id: 'cus_1' },
+      {},
+      { fr: { list: live('sub_fr_1') }, ae: 'unconfigured' }
+    );
+    await t.run();
+    expect(t.perAccount.fr!.cancel).toHaveBeenCalledWith('sub_fr_1');
+    expect(t.perAccount.fr!.cancel).toHaveBeenCalledTimes(1);
+    expect(t.writes()).toHaveLength(2);
+  });
+
+  it('treats an unknown customer on an account as having no subs', async () => {
+    const t = setup(
+      { stripe_subscription_id: null, stripe_account: 'ae', stripe_customer_id: 'cus_1' },
+      {},
+      {
+        ae: { list: live('sub_AE') },
+        fr: { list: async () => Promise.reject(stripeError('resource_missing')) },
+      }
+    );
+    await t.run();
+    expect(t.perAccount.ae!.cancel).toHaveBeenCalledWith('sub_AE');
+    expect(t.writes()).toHaveLength(2);
+  });
+
+  it('throws and frees nothing when a configured account cannot be listed', async () => {
+    const t = setup(
+      { stripe_subscription_id: null, stripe_account: 'ae', stripe_customer_id: 'cus_1' },
+      {},
+      {
+        ae: {},
+        fr: { list: async () => Promise.reject(stripeError('api_error', 'FR list down')) },
+      }
+    );
+    await expect(t.run()).rejects.toThrow('FR list down');
+    expect(t.writes()).toEqual([]);
+  });
+
+  it('throws and frees nothing when a configured account client cannot be built', async () => {
+    const t = setup(
+      { stripe_subscription_id: null, stripe_account: 'ae', stripe_customer_id: 'cus_1' },
+      {},
+      { ae: {} }
+    );
+    t.getClient.mockImplementation(async (account: StripeAccount) => {
+      if (account === 'fr') throw new Error('Unsupported state or unable to authenticate data');
+      return { subscriptions: t.perAccount.ae! };
+    });
+    await expect(t.run()).rejects.toThrow('unable to authenticate');
+    expect(t.writes()).toEqual([]);
+  });
+
+  it('throws and frees nothing when a listed billing sub cannot be cancelled', async () => {
+    const t = setup(
+      { stripe_subscription_id: null, stripe_account: 'ae', stripe_customer_id: 'cus_1' },
+      {},
+      {
+        ae: {},
+        fr: {
+          list: live('sub_FR'),
+          cancel: async () => Promise.reject(stripeError('api_error', 'FR down')),
+          retrieve: async () => ({ status: 'active' }),
+        },
+      }
+    );
+    await expect(t.run()).rejects.toThrow('FR down');
+    expect(t.writes()).toEqual([]);
+  });
+
+  it('throws and frees nothing when the customer has more subs than one page', async () => {
+    const t = setup(
+      { stripe_subscription_id: null, stripe_account: 'fr', stripe_customer_id: 'cus_1' },
+      {},
+      {
+        fr: { list: async () => ({ data: [], has_more: true }) },
+        ae: 'unconfigured',
+      }
+    );
+    await expect(t.run()).rejects.toThrow();
+    expect(t.writes()).toEqual([]);
+  });
+
+  it('does not list anything when the profile has no customer', async () => {
+    const t = setup({ stripe_subscription_id: null, stripe_account: 'fr', stripe_customer_id: null });
+    await t.run();
+    expect(t.getClient).not.toHaveBeenCalled();
   });
 });
 
