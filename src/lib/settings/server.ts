@@ -6,26 +6,29 @@ import {
 import { DEFAULT_SUBSCRIPTION_NOTIFY_EMAIL } from '@/lib/email/subscription-notify-shared';
 import { maskSecretKey } from '@/lib/settings-crypto';
 import { getStripeSecretKey, isStripeConnected } from '@/lib/stripe/server';
+import type { StripeAccount } from '@/lib/stripe/accounts';
 
 export type StripeConnectionStatus = {
   connected: boolean;
   maskedKey: string | null;
 };
 
-export async function getStripeConnectionStatus(): Promise<StripeConnectionStatus> {
+export async function getStripeConnectionStatus(
+  account: StripeAccount
+): Promise<StripeConnectionStatus> {
   try {
-    const secretKey = await getStripeSecretKey();
+    const secretKey = await getStripeSecretKey(account);
     if (!secretKey) {
       return { connected: false, maskedKey: null };
     }
 
-    const connected = await isStripeConnected();
+    const connected = await isStripeConnected(account);
     return {
       connected,
       maskedKey: maskSecretKey(secretKey),
     };
   } catch (error) {
-    console.error('Failed to get Stripe connection status:', error);
+    console.error(`Failed to get Stripe ${account} connection status:`, error);
     return { connected: false, maskedKey: null };
   }
 }

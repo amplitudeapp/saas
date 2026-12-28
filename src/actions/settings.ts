@@ -5,7 +5,13 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { encryptSetting } from '@/lib/settings-crypto';
 import { requireAdmin } from '@/lib/server-auth';
 import { createTranslator, getLocale } from '@/i18n';
-import { stripeSecretSettingKey } from '@/lib/stripe/accounts';
+import {
+  parseStripeAccount,
+  STRIPE_ACCOUNT_LABEL_KEYS,
+  type StripeAccount,
+} from '@/lib/stripe/accounts';
+import { stripeAccountIdForKey } from '@/lib/stripe/server';
+import { deleteStripeKey, saveStripeKey } from '@/lib/stripe/settings-key';
 import {
   getDefaultNewsletterFooterLogoUrl,
   getResendApiKey,
@@ -37,33 +43,39 @@ function settingsError(error: unknown, fallback: string): SettingsActionResult {
   return { ok: false, error: fallback };
 }
 
-export async function saveStripeSecretKey(formData: FormData): Promise<SettingsActionResult> {
+export async function saveStripeSecretKey(
+  accountRaw: StripeAccount,
+  formData: FormData
+): Promise<SettingsActionResult> {
   await requireAdmin();
   const t = createTranslator(await getLocale());
-  const rawKey = String(formData.get('stripe_secret_key') || '').trim();
-
-  if (!rawKey.startsWith('sk_test_') && !rawKey.startsWith('sk_live_')) {
-    return { ok: false, error: t('settings.stripeInvalidKey') };
-  }
+  const account = parseStripeAccount(accountRaw);
+  if (!account) return { ok: false, error: t('common.error') };
 
   try {
-    const db = createAdminClient();
-    const encrypted = encryptSetting(rawKey);
-
-    const { error } = await db.from('app_settings').upsert(
-      {
-        key: stripeSecretSettingKey('fr'),
-        value: encrypted,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'key' }
+    const result = await saveStripeKey(
+      { db: createAdminClient(), encrypt: encryptSetting, accountIdForKey: stripeAccountIdForKey },
+      account,
+      String(formData.get('stripe_secret_key') || '')
     );
 
-    if (error) {
-      if (error.message.includes('app_settings') || error.code === '42P01') {
-        return { ok: false, error: t('settings.appSettingsMigrationError') };
+    if (!result.ok) {
+      switch (result.reason) {
+        case 'invalid_key':
+          return { ok: false, error: t('settings.stripeInvalidKey') };
+        case 'wrong_account':
+          return {
+            ok: false,
+            error: t('settings.stripeWrongAccount', { account: t(STRIPE_ACCOUNT_LABEL_KEYS[account]) }),
+          };
+        case 'db_error':
+          if (result.message.includes('app_settings') || result.code === '42P01') {
+            return { ok: false, error: t('settings.appSettingsMigrationError') };
+          }
+          return { ok: false, error: result.message };
+        default:
+          return { ok: false, error: result.message };
       }
-      return { ok: false, error: error.message };
     }
 
     revalidatePath('/settings');
@@ -74,13 +86,14 @@ export async function saveStripeSecretKey(formData: FormData): Promise<SettingsA
   }
 }
 
-export async function disconnectStripe(): Promise<SettingsActionResult> {
+export async function disconnectStripe(accountRaw: StripeAccount): Promise<SettingsActionResult> {
   await requireAdmin();
   const t = createTranslator(await getLocale());
+  const account = parseStripeAccount(accountRaw);
+  if (!account) return { ok: false, error: t('common.error') };
 
   try {
-    const db = createAdminClient();
-    const { error } = await db.from('app_settings').delete().eq('key', stripeSecretSettingKey('fr'));
+    const { error } = await deleteStripeKey(createAdminClient(), account);
     if (error) return { ok: false, error: error.message };
 
     revalidatePath('/settings');

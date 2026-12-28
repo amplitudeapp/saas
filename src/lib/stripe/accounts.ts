@@ -33,3 +33,8 @@ export function profileStripeAccount(
 export function keyBelongsToAccount(account: StripeAccount, stripeAccountId: string): boolean {
   return STRIPE_ACCOUNT_IDS[account] === stripeAccountId;
 }
+
+export const STRIPE_ACCOUNT_LABEL_KEYS: Record<StripeAccount, string> = {
+  fr: 'settings.stripeAccountFr',
+  ae: 'settings.stripeAccountAe',
+};

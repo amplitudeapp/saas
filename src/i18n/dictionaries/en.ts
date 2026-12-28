@@ -434,6 +434,11 @@ export const en: Dictionary = {
     stripeDisconnect: 'Disconnect',
     stripeDisconnectConfirm: 'Remove the stored Stripe key?',
     stripeDisconnected: 'Stripe disconnected',
+    stripeAccountFr: 'Stripe France account',
+    stripeAccountAe: 'Stripe Dubai (UAE) account',
+    stripeAccountAeHint:
+      'During the migration both accounts stay connected. The Dubai key never replaces the France key.',
+    stripeWrongAccount: 'This key does not belong to the {{account}}. Paste the key of the right Stripe account.',
     stripeInvalidKey: 'Invalid Stripe secret key format (sk_test_… or sk_live_…).',
     encryptionKeyMissing:
       'SETTINGS_ENCRYPTION_KEY is missing or too short on Vercel (32+ characters required to encrypt API keys).',

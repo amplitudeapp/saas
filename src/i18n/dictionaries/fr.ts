@@ -434,6 +434,11 @@ export const fr = {
     stripeDisconnect: 'Déconnecter',
     stripeDisconnectConfirm: 'Supprimer la clé Stripe enregistrée ?',
     stripeDisconnected: 'Stripe déconnecté',
+    stripeAccountFr: 'Compte Stripe France',
+    stripeAccountAe: 'Compte Stripe Dubaï (UAE)',
+    stripeAccountAeHint:
+      'Pendant la migration, les deux comptes restent branchés. La clé Dubaï ne remplace jamais la clé France.',
+    stripeWrongAccount: 'Cette clé n’appartient pas au {{account}}. Colle la clé du bon compte Stripe.',
     stripeInvalidKey: 'Format de clé Stripe invalide (sk_test_… ou sk_live_…).',
     encryptionKeyMissing:
       'SETTINGS_ENCRYPTION_KEY manquante ou trop courte sur Vercel (32+ caractères requis pour chiffrer les clés API).',

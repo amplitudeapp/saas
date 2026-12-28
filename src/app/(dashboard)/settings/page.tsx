@@ -9,8 +9,9 @@ import { createTranslator, getLocale } from '@/i18n';
 
 export default async function SettingsPage() {
   const t = createTranslator(await getLocale());
-  const [stripeStatus, emailStatus, onboardingImages] = await Promise.all([
-    getStripeConnectionStatus(),
+  const [stripeStatusFr, stripeStatusAe, emailStatus, onboardingImages] = await Promise.all([
+    getStripeConnectionStatus('fr'),
+    getStripeConnectionStatus('ae'),
     getEmailSettingsStatus(),
     getOnboardingImagesSettings(),
   ]);
@@ -26,7 +27,10 @@ export default async function SettingsPage() {
       <Card>
         <h2 className="mb-2 text-lg font-medium">{t('settings.integrations')}</h2>
         <p className="mb-6 text-sm text-secondary">{t('settings.integrationsDescription')}</p>
-        <StripeSettingsForm status={stripeStatus} />
+        <div className="space-y-10">
+          <StripeSettingsForm account="fr" status={stripeStatusFr} />
+          <StripeSettingsForm account="ae" status={stripeStatusAe} />
+        </div>
       </Card>
       <Card>
         <h2 className="mb-2 text-lg font-medium">{t('settings.emailSectionTitle')}</h2>

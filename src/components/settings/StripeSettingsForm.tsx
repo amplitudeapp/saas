@@ -8,8 +8,15 @@ import { Field, Input, Label } from '@/components/ui/Input';
 import { Badge } from '@/components/ui/Badge';
 import { useLocale } from '@/i18n/client';
 import type { StripeConnectionStatus } from '@/lib/settings/server';
+import { STRIPE_ACCOUNT_LABEL_KEYS, type StripeAccount } from '@/lib/stripe/accounts';
 
-export function StripeSettingsForm({ status }: { status: StripeConnectionStatus }) {
+export function StripeSettingsForm({
+  account,
+  status,
+}: {
+  account: StripeAccount;
+  status: StripeConnectionStatus;
+}) {
   const { t } = useLocale();
   const [loading, setLoading] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
@@ -17,7 +24,7 @@ export function StripeSettingsForm({ status }: { status: StripeConnectionStatus 
   async function onSubmit(formData: FormData) {
     setLoading(true);
     try {
-      const result = await saveStripeSecretKey(formData);
+      const result = await saveStripeSecretKey(account, formData);
       if (!result.ok) {
         toast.error(result.error);
         return;
@@ -34,7 +41,7 @@ export function StripeSettingsForm({ status }: { status: StripeConnectionStatus 
     if (!window.confirm(t('settings.stripeDisconnectConfirm'))) return;
     setDisconnecting(true);
     try {
-      const result = await disconnectStripe();
+      const result = await disconnectStripe(account);
       if (!result.ok) {
         toast.error(result.error);
         return;
@@ -49,6 +56,7 @@ export function StripeSettingsForm({ status }: { status: StripeConnectionStatus 
 
   return (
     <div className="space-y-6">
+      <h3 className="text-base font-medium">{t(STRIPE_ACCOUNT_LABEL_KEYS[account])}</h3>
       <div className="flex items-center gap-3">
         <Badge tone={status.connected ? 'success' : 'muted'}>
           {status.connected ? t('settings.stripeConnected') : t('settings.stripeNotConnected')}
@@ -62,9 +70,9 @@ export function StripeSettingsForm({ status }: { status: StripeConnectionStatus 
 
       <form action={onSubmit} className="space-y-4">
         <Field>
-          <Label htmlFor="stripe_secret_key">{t('settings.stripeSecretKey')}</Label>
+          <Label htmlFor={`stripe_secret_key_${account}`}>{t('settings.stripeSecretKey')}</Label>
           <Input
-            id="stripe_secret_key"
+            id={`stripe_secret_key_${account}`}
             name="stripe_secret_key"
             type="password"
             autoComplete="off"
@@ -73,6 +81,9 @@ export function StripeSettingsForm({ status }: { status: StripeConnectionStatus 
           />
         </Field>
         <p className="text-sm text-muted">{t('settings.stripeKeyHint')}</p>
+        {account === 'ae' ? (
+          <p className="text-sm text-muted">{t('settings.stripeAccountAeHint')}</p>
+        ) : null}
         <div className="flex flex-wrap gap-3">
           <Button type="submit" disabled={loading}>
             {loading ? t('common.saving') : t('common.save')}
